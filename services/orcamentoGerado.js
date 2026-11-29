@@ -171,6 +171,15 @@ function nomeArquivo(ids, session) {
  * @param {object}   opcoes      { segundaRodada: bool }
  * @returns {Promise<boolean>} true se o PDF foi enviado
  */
+/* 29/11/2026: guarda QUEM pediu cada servico. Orcamento automatico (preliminar) = "automatico" (nao entra na
+   2a rodada); orcamento que o cliente pediu = escolhido (sai da lista de automaticos). Pura, testavel. */
+function marcarOrigemServicos(orc, ids, automatico) {
+  const auto = new Set((orc.servicosAutomaticos || []).map(Number));
+  for (const id of ids.map(Number)) { if (automatico) auto.add(id); else auto.delete(id); }
+  orc.servicosAutomaticos = [...auto];
+  return orc.servicosAutomaticos;
+}
+
 async function enviarOrcamentoGerado(chatId, session, idsPedidos, opcoes = {}) {
   /* A celebração entra no filtro por causa dos serviços que não valem para
      todo tipo de evento (ver CELEBRACOES_POR_SERVICO). */
@@ -184,7 +193,12 @@ async function enviarOrcamentoGerado(chatId, session, idsPedidos, opcoes = {}) {
      desconto do combo enxerga os serviços das duas rodadas. */
   let idsPdf = ids;
   if (opcoes.segundaRodada) {
-    const jaEnviados = idsGerados(session?.orcamento?.servicosEnviados || [], celebracao);
+    /* 🚨 29/11/2026 (Mario, cliente Manu): o orcamento AUTOMATICO (preliminar, de quem parou sem escolher) manda
+       o catalogo inteiro e marcava tudo como "ja enviado". Ela pediu de novo e escolheu SO 0,7 (Foto Cabine + Som)
+       e recebeu TODOS. Agora so entra na juncao o que o CLIENTE escolheu; o que foi so do automatico fica fora. */
+    const automaticos = (session?.orcamento?.servicosAutomaticos || []).map(Number);
+    const jaEnviados = idsGerados(session?.orcamento?.servicosEnviados || [], celebracao)
+      .filter(id => !automaticos.includes(Number(id)));
     idsPdf = Array.from(new Set(jaEnviados.concat(ids)));
   }
 
@@ -278,6 +292,7 @@ _Os demais serviços (Totem Fotográfico, Foto Paparazzi, Foto Lembrança e Cobe
   if (session.orcamento) {
     session.orcamento.linksOrcamento = session.orcamento.linksOrcamento || {};
     idsPdf.forEach(id => { session.orcamento.linksOrcamento[id] = dados.url; });
+    marcarOrigemServicos(session.orcamento, idsPdf, opcoes.situacao === "preliminar");
   }
 
   /* 📷 Serviço que ficou FORA da proposta porque não atende o público (Foto
@@ -301,6 +316,7 @@ module.exports = {
   usaOrcamentoGerado,
   idsGerados,
   tirarIluminacaoSeTemSom,   // exportado para dar para testar a regra sozinha
+  marcarOrigemServicos,      // 29/11: teste da 2a rodada (automatico x escolhido)
   SERVICOS_GERADOS,
   SLUG_POR_SERVICO,
   NOME_POR_SERVICO,
