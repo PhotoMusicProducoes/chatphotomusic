@@ -2921,6 +2921,24 @@ async function mostrarConfirmacaoServicos(chatId, session) {
 }
 
 /** O que falta para o orcamento deixar de ser preliminar (texto ao cliente). */
+/** Bairro que o cliente DISSE em texto livre (já conferido na tabela) vira o local do orçamento, com o deslocamento. */
+async function usarBairroDito(session) {
+  try {
+    const orc = session && session.orcamento;
+    const dl = session && session.dadosLivres;
+    if (!orc || !dl || !dl.bairro || !dl.cidade) return false;
+    if (String(orc.bairro || "").trim() || String(orc.cidade || "").trim()) return false;   // o que já está no orçamento vale
+    orc.bairro = dl.bairro;
+    orc.cidade = dl.cidade;
+    orc._localOrigem = "cliente";
+    dl.bairroUsado = true;   // não pergunta "o evento é em X, certo?" depois
+    await consultarDeslocamento(session);
+    orc.local = [orc.salao, orc.bairro, orc.cidade].filter(Boolean).join(", ");
+    console.log(`📍 bairro dito pelo cliente entrou no orçamento: ${orc.local}`);
+    return true;
+  } catch (e) { console.warn(`⚠️ bairro dito: ${e.message}`); return false; }
+}
+
 function notaPreliminar(orc, curto) {
   const ref = [];
   if (!orc.convidados) ref.push("*até 200 convidados*");
@@ -9716,6 +9734,12 @@ async function enviarOrcamentosAutomaticos(chatId, session, listaServicos = null
   if (!orc.horas && !orc.duracao && !orc.horaInicio) { orc.horas = 5; estimados.horas = true; }
   if (!orc.convidados) { orc.convidados = 200; estimados.convidados = true; }
   const orcAntes = { horas: estimados.horas ? undefined : orc.horas, convidados: estimados.convidados ? undefined : orc.convidados };
+
+  /* 📍 30/11/2026 (caso Gávea, 21 98384-1944): "dia 6 de dezembro, 14h as 22h na gávea". Data e horário entraram,
+     mas o bairro ficou só guardado para "confirmar depois" (dadosLivres) e o preliminar saiu sem local e sem
+     deslocamento. O bairro já foi conferido na tabela do PhotoMusic Pro (nome igual ao digitado): é o que o
+     cliente disse, então entra igual à data e ao horário. O resumo final continua deixando corrigir. */
+  await usarBairroDito(session);
 
   const clb   = Number(orc.celebracaoId);
   const conv  = Number(orc.convidados);
