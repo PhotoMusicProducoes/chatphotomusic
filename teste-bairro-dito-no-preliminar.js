@@ -68,6 +68,20 @@ async function cliente(texto) {
   await bot.enviarOrcamentosAutomaticos(CHAT, sess(), null, { enxuto: true });
   checar("local já respondido não é trocado pelo dito", sess().orcamento.bairro === "Leblon", sess().orcamento.bairro);
 
+  // palpite do Google (bairro fora da tabela) NÃO entra sozinho: só na confirmação
+  sessions[CHAT].orcamento = { servicosEnviados: [] };
+  sessions[CHAT].dadosLivres = { bairro: "Piabetá", cidade: "Magé", bairroDoTexto: false };
+  registro.length = 0;
+  await bot.enviarOrcamentosAutomaticos(CHAT, sess(), null, { enxuto: true });
+  checar("palpite do Google não entra sozinho", !sess().orcamento.bairro && /deslocamento não está incluído/.test(registro.join("\n")), JSON.stringify(sess().orcamento));
+
+  // cliente que VOLTOU: o bairro do evento anterior não entra sozinho no orçamento novo
+  sessions[CHAT].orcamento = { servicosEnviados: [] };
+  sessions[CHAT].dadosLivres = { bairro: "Leblon", cidade: "Rio de Janeiro", bairroUsado: false, bairroDoTexto: false };
+  registro.length = 0;
+  await bot.enviarOrcamentosAutomaticos(CHAT, sess(), null, { enxuto: true });
+  checar("bairro do evento anterior não entra sozinho", !sess().orcamento.bairro, JSON.stringify(sess().orcamento));
+
   // sem bairro nenhum: segue avisando que o deslocamento não está incluído
   sessions[CHAT].orcamento = { servicosEnviados: [] }; sessions[CHAT].dadosLivres = {};
   registro.length = 0;

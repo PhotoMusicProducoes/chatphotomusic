@@ -2343,7 +2343,7 @@ async function guardarDadosLivres(session, texto) {
     if (!dl.bairro) {
       const achados = await Promise.all(candidatosLocal(t).slice(0, 3).map(c => inferirCidadePorBairro(c)));
       const p = achados.find(Boolean);
-      if (p) { dl.bairro = p.bairro; dl.cidade = p.cidade; }
+      if (p) { dl.bairro = p.bairro; dl.cidade = p.cidade; dl.bairroDoTexto = !p.sugerido; }   // 30/11: so o da TABELA entra sozinho no preliminar
     }
     if (dl.data || dl.bairro) console.log(`📌 [dados livres] ${JSON.stringify({ data: dl.data, bairro: dl.bairro, cidade: dl.cidade })}`);
   } catch (e) { console.warn(`⚠️ dados livres: ${e.message}`); }
@@ -2565,7 +2565,7 @@ async function executarOpcaoRetorno(chatId, session, op, chatIdNormalizado, text
     const f = o.data_evento ? parsearDataFlex(o.data_evento) : null;
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     if (f && f.date >= hoje) { dl.data = f.str; dl.dataUsada = false; }
-    if (o.bairro && o.cidade) { dl.bairro = o.bairro; dl.cidade = o.cidade; dl.bairroUsado = false; }
+    if (o.bairro && o.cidade) { dl.bairro = o.bairro; dl.cidade = o.cidade; dl.bairroUsado = false; dl.bairroDoTexto = false; }   // do evento ANTERIOR: so confirma, nunca entra sozinho
     if (Number(o.convidados) >= 10) { dl.convidados = Number(o.convidados); dl.convidadosUsado = false; }
     session.orcamento = { servicosEnviados: [], servicosPrevios: ids.length ? ids : null, servicosPorNome: ids.length > 0 };
     session.servicosEnviados = [];
@@ -2762,7 +2762,7 @@ async function aplicarBriefingLivre(chatId, session, texto) {
     const dl = session.dadosLivres = session.dadosLivres || {};
     const achados = (await Promise.all((b.local || []).slice(0, 6).map(c => inferirCidadePorBairro(c)))).filter(Boolean);
     const lugares = achados.filter((p, i) => achados.findIndex(q => q.bairro === p.bairro) === i);   // sem repetir
-    if (!dl.bairro && lugares[0]) { dl.bairro = lugares[0].bairro; dl.cidade = lugares[0].cidade; }
+    if (!dl.bairro && lugares[0]) { dl.bairro = lugares[0].bairro; dl.cidade = lugares[0].cidade; dl.bairroDoTexto = !lugares[0].sugerido; }
     if (extras.length) {
       extras.forEach((e, i) => { if (lugares.length === extras.length + 1 && lugares[i + 1]) { e.bairro = lugares[i + 1].bairro; e.cidade = lugares[i + 1].cidade; } });
       session.eventosPendentes = extras;
@@ -2927,6 +2927,8 @@ async function usarBairroDito(session) {
     const orc = session && session.orcamento;
     const dl = session && session.dadosLivres;
     if (!orc || !dl || !dl.bairro || !dl.cidade) return false;
+    // so o bairro ESCRITO agora e achado na TABELA; palpite do Google e bairro do evento anterior seguem so na confirmacao
+    if (dl.bairroDoTexto !== true) return false;
     if (String(orc.bairro || "").trim() || String(orc.cidade || "").trim()) return false;   // o que já está no orçamento vale
     orc.bairro = dl.bairro;
     orc.cidade = dl.cidade;
