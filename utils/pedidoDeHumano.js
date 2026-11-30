@@ -1,4 +1,5 @@
 // D:\PhotoMusic Produções\Blog\ChatBot\ChatPhotoMusic\utils\pedidoDeHumano.js
+const { primeiroNomeComposto } = require("./nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 // "Falar com atendente / humano / pessoa" em QUALQUER ponto da conversa (18/11/2026, Mario).
 //
 // Caso real 18/11 17:34: a cliente pediu "Falsr com humano" e "Falar com atendente" durante a pergunta
@@ -83,7 +84,7 @@ function servicoJaEscolhido(session) {
 
 /** Texto para o cliente. `pedirDados` = false quando ele ja recebeu orcamento (nao refaz perguntas). */
 function textoPedidoDeHumano(session, pedirDados) {
-  const nome = String((session && (session.nome || (session.orcamento && session.orcamento.nome))) || "").split(" ")[0];
+  const nome = primeiroNomeComposto((session && (session.nome || (session.orcamento && session.orcamento.nome))) || "");
   let txt = `Claro${nome ? ", *" + nome + "*" : ""}! ❤️ Já avisei a nossa equipe, e alguém vai falar com você por aqui em instantes. 😊`;
   const falta = pedirDados ? faltantesParaOrcamento(session) : [];
   const semServico = pedirDados && !servicoJaEscolhido(session);

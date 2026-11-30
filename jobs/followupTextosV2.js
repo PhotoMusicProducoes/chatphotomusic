@@ -1,4 +1,5 @@
 // jobs/followupTextosV2.js - textos do follow-up v2 por PERFIL: evento social, empresa e agencia (13/11/2026, RJN)
+const { primeiroNomeComposto } = require("../utils/nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 //
 // So e usado quando o PhotoMusic Pro devolve `v2: true` em /leads-followup
 // (opcao pm_followup_v2_ativo = 1). Desligado, o follow-up sai com os textos
@@ -41,7 +42,7 @@ function textoSocial(lead, h) {
    proposta, aprovacao interna, prazo e o que esta incluido. */
 function textoCorporativo(lead, h, agencia) {
   const tipo     = h.tipoDoLead(lead);
-  const nome     = (lead.nome || "").split(" ")[0] || "tudo bem";
+  const nome     = primeiroNomeComposto(lead.nome || "") || "tudo bem";
   const servicos = h.servicosDoLead(lead);
   const evento   = lead.celebracao || "evento";
   const empresa  = String(lead.empresa || "").trim();

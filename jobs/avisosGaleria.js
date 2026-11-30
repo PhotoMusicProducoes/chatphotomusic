@@ -13,6 +13,7 @@
 // só perguntamos o que está devido e entregamos. Controle de envio em memória
 // não serviria: a máquina do Fly reinicia sozinha e o cliente receberia de novo.
 
+const { primeiroNomeComposto } = require("../utils/nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 const axios = require("axios");
 const cron = require("node-cron");
 const { sendText } = require("../utils/index.js");
@@ -48,7 +49,7 @@ function podeMandarLinkContratante(fimEmSeg, agora = new Date()) {
    MENSAGEM 1 - INÍCIO: "é isto que os seus convidados recebem"
    ====================================================== */
 function aberturaDoInicio(evento) {
-  const nome = (evento.contratante || "").trim().split(" ")[0];
+  const nome = primeiroNomeComposto(evento.contratante || "");
   const ola = nome ? `Olá, *${nome}*!` : "Olá!";
   const tom = tomDoEvento(evento.tipo_celebracao);
 
@@ -65,7 +66,7 @@ function aberturaDoInicio(evento) {
    MENSAGEM 2 - FIM: o agradecimento com o link que baixa tudo
    ====================================================== */
 function mensagemDeEncerramento(evento) {
-  const nome = (evento.contratante || "").trim().split(" ")[0];
+  const nome = primeiroNomeComposto(evento.contratante || "");
   const ola = nome ? `Olá, *${nome}*!` : "Olá!";
   const tom = tomDoEvento(evento.tipo_celebracao);
 

@@ -4,6 +4,7 @@
 // ======================================================
 // IMPORTAÇÕES E CONFIGURAÇÕES INICIAIS
 // ======================================================
+const { primeiroNomeComposto } = require("./utils/nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 const { fluxoEventos, apresentarEvento } = require("./services/eventos.js");
 // ⛪ A bancada da paróquia foi APOSENTADA em 24/07/2026: o sistema virou app
 // próprio da Rapha Lumen (`paroquia-pro`, gru). Os arquivos services/paroquia*.js
@@ -838,7 +839,7 @@ async function tratarRecusaAoMenu(chatId, session) {
 }
 
 async function tratarDesistenciaOrcamento(chatId, session) {
-  const nome = ((session.orcamento && session.orcamento.nome) || "").split(" ")[0];
+  const nome = primeiroNomeComposto((session.orcamento && session.orcamento.nome) || "");
   console.log(`🚪 ${chatId} desistiu do orçamento em "${session.step}".`);
 
   session.desistiuEm = session.step;
@@ -1317,7 +1318,7 @@ async function tratarFollowupV2(chatId, texto) {
   const data = await avisarLeadRespondeu(chatId, texto, { respostaRapida: rr, parar, semAvisoOperador: true });
   if (!data || !data.v2 || data.status === "sem_lead") return false;   // fluxo de sempre
 
-  const primeiro = String((marca && marca.nome) || data.nome || "").split(" ")[0];
+  const primeiro = primeiroNomeComposto((marca && marca.nome) || data.nome || "");
   const corp = marca && (marca.perfil === "empresa" || marca.perfil === "agencia");
   const quem = data.nome ? `*${data.nome}*` : chatId;
 
@@ -1654,7 +1655,7 @@ async function concluirQueroContratar(chatId, orc, mudar, textoCliente) {
   const c = s._contratar || { orc };
   s._contratar = null; s._contratarOpcoes = null; s.ultimaPerguntaNaoRespondida = null;
   avisarLeadRespondeu(chatId, `quero contratar o orçamento nº ${orc ? orc.id : "?"}`, { semAvisoOperador: true, forcarContratar: true });
-  const primeiro = String(((s.orcamento || {}).nome) || "").split(" ")[0];
+  const primeiro = primeiroNomeComposto(((s.orcamento || {}).nome) || "");
   const corp = orc && !!orc.empresa;
   const pacotesQ = Object.keys(c.pacotes || {}).map(sl => `${sl}:${c.pacotes[sl]}`).join("|");
   const q = orc ? [["opcao", c.opcao], ["pacote", c.pacote], ["servicos", Array.isArray(c.servicos) ? c.servicos.join(",") : ""],
@@ -2301,7 +2302,7 @@ const OPCOES_REUSO = [
 async function oferecerReuso(chatId, session) {
   const c = session.clienteConhecido;
   session.step = "orcamento_reuso";
-  const primeiro = String(c.nome || "").split(" ")[0];
+  const primeiro = primeiroNomeComposto(c.nome || "");
   const ultimo = c.perfil
     ? `\n• Último atendimento: ${(c.perfil === "social" || !c.empresa) ? NOMES_PERFIL[c.perfil] : `${NOMES_PERFIL[c.perfil]} (${c.empresa})`}`
     : "";
@@ -9720,7 +9721,7 @@ async function enviarOrcamentosAutomaticos(chatId, session, listaServicos = null
   const conv  = Number(orc.convidados);
   const horas = Number(orc.horas) || 5;
   const dias  = orc.dias || 1;
-  const nome  = orc.nome ? String(orc.nome).split(" ")[0] : "";
+  const nome  = orc.nome ? primeiroNomeComposto(orc.nome) : "";
   const saud  = saudacaoPorHora();
   const ola   = nome ? `${saud}, *${nome}*!` : `${saud}!`;
 

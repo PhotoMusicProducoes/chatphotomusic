@@ -14,6 +14,7 @@
 // pm_leads (Fase 3). O plugin auto-detecta conversões e respeita o
 // "Fechou"/"Perdido" da lista — esses não entram na lista.
 
+const { primeiroNomeComposto } = require("../utils/nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 const axios = require("axios");
 const cron = require("node-cron");
 const { esperaEntreEnvios } = require("../utils/intervaloEnvio.js");
@@ -250,7 +251,7 @@ function sessaoRecusou(telefone) {
 }
 
 function montarMensagemFollowup(lead) {
-  const nome       = (lead.nome || "").split(" ")[0] || "Cliente";
+  const nome       = primeiroNomeComposto(lead.nome || "") || "Cliente";
   const celebracao = lead.celebracao || "o seu evento";
   /* Multi-dia: "no dia X" mentia (o valor é de N dias). 13/10/2026. */
   const dataTxt    = lead.dataEvento

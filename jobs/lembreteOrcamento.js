@@ -25,6 +25,7 @@
 // lembretes reinicia naquele novo passo; sessões com mais de 7 dias de
 // inatividade são ignoradas (velhas demais).
 
+const { primeiroNomeComposto } = require("../utils/nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 const cron = require("node-cron");
 const { esperaEntreEnvios } = require("../utils/intervaloEnvio.js");
 const { sendText, sendButtonList, estaPausadoEspecial, estaPausado } = require("../utils/index.js");
@@ -359,7 +360,7 @@ function montarMensagemMenu(devido) {
 function montarMensagem(devido, s) {
   if (s.step === PASSO_MENU_INICIAL) return montarMensagemMenu(devido);
 
-  const nome       = ((s.orcamento && s.orcamento.nome) || "").split(" ")[0] || "";
+  const nome       = primeiroNomeComposto((s.orcamento && s.orcamento.nome) || "") || "";
   const ola        = nome ? `Oi, *${nome}*!` : "Oi!";
   const celebracao = (s.orcamento && s.orcamento.celebracao) || "o seu evento";
   const pergunta   = perguntaPendente(s);

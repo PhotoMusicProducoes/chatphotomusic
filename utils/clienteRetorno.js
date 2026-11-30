@@ -1,4 +1,5 @@
 // utils/clienteRetorno.js - CLIENTE QUE VOLTA com orcamento em aberto (13/11/2026, NAZ, caso Luciana / orc. 415)
+const { primeiroNomeComposto } = require("./nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 //
 // A Luciana recebeu o orcamento em 13/10, nao teve follow-up e voltou um mes depois pelo site. O bot mandou o menu
 // de cliente novo. Agora, na PRIMEIRA mensagem, o bot consulta o PhotoMusic Pro (rota /cliente-retorno, so leitura,
@@ -10,8 +11,9 @@ function semAcento(s) {
 }
 
 function primeiroNome(nome) {
-  const n = String(nome || "").trim().split(/\s+/)[0] || "";
-  return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : "";
+  // 30/11: nome composto ("Ana Paula"), cada parte com a inicial maiuscula
+  const n = primeiroNomeComposto(nome);
+  return n.split(" ").map(x => x ? x.charAt(0).toUpperCase() + x.slice(1).toLowerCase() : x).join(" ");
 }
 
 function juntarE(lista) {

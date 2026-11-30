@@ -1,4 +1,5 @@
 // D:\PhotoMusic Produções\Blog\ChatBot\ChatPhotoMusic\jobs\followupTextosV3.js
+const { primeiroNomeComposto } = require("../utils/nomeProprio.js");   // 30/11: nome composto (Ana Paula)
 // Textos do follow-up V3 (14/11/2026, RJN; aprovado pelo ChatGPT/Mario). Só é usado quando o PhotoMusic Pro
 // devolve `v3: true` (opção pm_followup_v3_ativo). Cada mensagem tem UM objetivo; curtas; títulos diferentes
 // (é o que aparece na lista de conversas); preço em UMA linha e só onde ajuda; nada de escassez inventada,
@@ -49,7 +50,7 @@ function dados(lead) {
   }
   return {
     servicosOrc, diasAte,
-    nome: String(lead.nome || "").split(" ")[0] || "",
+    nome: primeiroNomeComposto(lead.nome || "") || "",
     servicos,
     celeb: lead.celebracao || "evento",
     data: lead.dataEvento || "",
