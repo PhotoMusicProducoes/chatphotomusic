@@ -2737,7 +2737,8 @@ async function aplicarBriefingLivre(chatId, session, texto) {
   const r = { nome: false, servicos: false, convidados: false, data: false, horario: false, multiEvento: b.convidados.length > 1 };
   const extras = [];   // eventos 2, 3... do mesmo texto (13/11/2026): cada um vira uma proposta, em sequencia
   if (b.nome && !orc.nome) { orc.nome = capitalizarPalavras(b.nome); r.nome = true; }
-  if (b.empresa && !orc.empresa) orc.empresa = b.empresa;
+  if (b.empresa && (!orc.empresa || (b.formulario >= 3 && b.empresa.length > orc.empresa.length))) orc.empresa = b.empresa;   // 01/12: formulario traz o nome completo (agencia + cliente)
+  if (b.observacoes && b.observacoes.length && !orc.detalhes) orc.detalhes = b.observacoes.join(" | ").slice(0, 500);   // montagem antes das 7h, objetivo...
   if (b.corporativo) {
     orc.perfil = orc.perfil || (/ag[eê]ncia|produtora|cerimonial/i.test(b.empresa || texto) ? "agencia" : "empresa");
     orc.celebracaoId = 8; orc.celebracao = celebracoes[8];
@@ -2772,6 +2773,36 @@ async function aplicarBriefingLivre(chatId, session, texto) {
     }
   }
   return r;
+}
+
+const PASSOS_QUE_ACEITAM_BRIEFING = new Set([
+  "orcamento_perfil", "orcamento_empresa", "orcamento_celebracao", "orcamento_celebracao_outros", "orcamento_convidados", "orcamento_convidados_confirmar",
+  "orcamento_data", "orcamento_data_confirmar", "orcamento_hora_inicio", "orcamento_hora_fim", "orcamento_dias",
+  "orcamento_bairro", "orcamento_bairro_confirmar", "orcamento_cidade", "orcamento_salao", "orcamento_completar",
+]);
+
+/** Briefing com 3 ou mais dados do evento chegando num passo do orcamento depois do nome: usa tudo e pergunta so o que falta. */
+async function aplicarBriefingNoMeioDoOrcamento(chatId, session, texto) {
+  try {
+    const t = String(texto || "").trim();
+    if (!session || !session.orcamento || !session.orcamento.nome || !PASSOS_QUE_ACEITAM_BRIEFING.has(session.step)) return false;
+    if (!pareceBriefing(t)) return false;
+    const b = extrairBriefing(t);
+    const dados = [b.convidados.length > 0, (b.datas || []).length > 0, !!b.horario || b.horas > 0, b.formulario >= 1 && (b.local || []).length > 0, !!b.empresa,
+                   detectarServicosNoTexto(t).length > 0].filter(Boolean).length;
+    if (dados < 3) return false;
+    const orc = session.orcamento;
+    orc.textoLivre = (orc.textoLivre ? orc.textoLivre + "\n\n" : "") + t;
+    // o que o passo atual estava perguntando sai do caminho: o briefing preenche e completarBriefing pergunta o que faltar
+    if (session.step === "orcamento_empresa" && !b.empresa) orc.empresa = orc.empresa || "";
+    if (session.dadosLivres && b.convidados.length) session.dadosLivres.convidadosUsado = true;
+    const rb = await aplicarBriefingLivre(chatId, session, t);
+    console.log(`📋 [briefing no meio do orcamento] passo ${session.step}: ${rb.util} dado(s) do evento aproveitados`);
+    await sendTyping(chatId);
+    await sendText(chatId, "Recebi as informações do seu evento, obrigado! 😊");
+    await completarBriefing(chatId, session);
+    return true;
+  } catch (e) { console.warn(`⚠️ briefing no meio do orcamento: ${e.message}`); return false; }
 }
 
 function dadoQueFalta(session) {
@@ -7068,6 +7099,11 @@ async function handleIncomingMessage(message) {
   // 👥 Convidados ditos em qualquer ponto antes da pergunta (13/11/2026, caso Sheila)
   const convidadosNovos = guardarConvidadosLivres(session, corpoMensagem);
   guardarCelebracaoLivre(session, corpoMensagem);   // 🎉 "aniversário da minha filha de 11 anos" (13/11/2026)
+
+  /* 📋 01/12/2026 (caso Agencia Fuego): o pedido COMPLETO chegou no meio do orcamento (aqui, no passo do nome da
+     agencia): data, horario, local, publico e servico em linhas "Rotulo: valor". Antes so os convidados eram vistos e
+     o texto inteiro podia virar o nome da empresa. Agora usa tudo o que veio e pergunta so o que falta. */
+  if (await aplicarBriefingNoMeioDoOrcamento(chatId, session, corpoMensagem)) return;
 
   // 🔁 CLIENTE QUE VOLTA: qual evento (varios orcamentos em aberto) e o que fazer (13/11/2026, caso Luciana)
   if (session.step === "retorno_escolher_assunto") {
