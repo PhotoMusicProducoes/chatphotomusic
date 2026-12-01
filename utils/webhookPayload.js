@@ -92,4 +92,22 @@ function extrairPedidoDeCatalogo(payload) {
   };
 }
 
-module.exports = { extrairRespostaDeClique, extrairPedidoDeCatalogo };
+/* 🔕 AVISO DO PROPRIO WHATSAPP NAO E MENSAGEM (01/12/2026, Mario). A Z-API manda pelo mesmo webhook avisos do
+   sistema: "as mensagens sao protegidas com criptografia" (conversa nova), codigo de seguranca alterado, chamada
+   perdida, mensagem apagada, "aguardando mensagem" (ainda nao decifrada; a de verdade chega depois), mudanca de
+   nome/foto, etc. Chegavam com o texto VAZIO e o bot abria o menu de boas-vindas: a pessoa recebia o Rapha (e
+   depois orcamento) sem ter pedido nada. Devolve o motivo (texto curto) ou "" quando e mensagem de verdade.
+   Midia, clique, catalogo, localizacao e contato continuam sendo mensagem. */
+const TIPOS_QUE_NAO_SAO_MENSAGEM = new Set([
+  "MessageStatusCallback", "DeliveryCallback", "PresenceChatCallback",
+  "ConnectedCallback", "DisconnectedCallback", "ChatPresenceCallback",
+]);
+function avisoDoWhatsapp(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  if (payload.notification) return "notificacao " + String(payload.notification).slice(0, 40);
+  if (payload.waitingMessage === true) return "aguardando mensagem (ainda nao decifrada)";
+  if (payload.type && TIPOS_QUE_NAO_SAO_MENSAGEM.has(String(payload.type))) return "evento " + payload.type;
+  return "";
+}
+
+module.exports = { extrairRespostaDeClique, extrairPedidoDeCatalogo, avisoDoWhatsapp };

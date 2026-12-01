@@ -14,7 +14,7 @@ const { inicializarLembreteTarefas } = require("./jobs/lembreteTarefas");
 // 📤 16/11/2026: relógio do envio programado da reativação de empresas (quem manda é o PhotoMusic Pro)
 const { inicializarReativacaoTick } = require("./jobs/reativacaoTick");
 const { inicializarPausaEspecial } = require("./utils/index.js");
-const { extrairRespostaDeClique, extrairPedidoDeCatalogo } = require("./utils/webhookPayload.js");
+const { extrairRespostaDeClique, extrairPedidoDeCatalogo, avisoDoWhatsapp } = require("./utils/webhookPayload.js");
 // Comando do operador nao pode ficar preso atras do envio de um cliente.
 const { escolherChaveFila } = require("./utils/filaWebhook.js");
 
@@ -148,6 +148,15 @@ async function processarWebhook(req, res) {
 
     /* ❤️ REAÇÃO NÃO É MENSAGEM. Para aqui, antes de fila e de sessão: sem isto
        o bot abre o menu de boas-vindas para quem só mandou um coração. */
+    /* 🔕 01/12/2026: aviso do proprio WhatsApp (criptografia, chamada, codigo de seguranca...) nao e mensagem.
+       Para aqui, antes de fila e de sessao: sem isto o bot abria o menu do Rapha para quem nao escreveu nada. */
+    const aviso = avisoDoWhatsapp(payload);
+    if (aviso) {
+      console.log(`🔕 [webhook] ${aviso} de ${payload.phone} - nao e mensagem, o bot nao responde.`);
+      res.sendStatus(200);
+      return;
+    }
+
     const reacao = extrairReacao(payload);
     if (reacao) {
       console.log(`❤️ [webhook] Reação de ${payload.phone}: "${reacao.valor}" - o bot não responde a reação.`);
