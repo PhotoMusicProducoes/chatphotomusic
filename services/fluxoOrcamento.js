@@ -23,11 +23,14 @@ function extrairHoras(texto) {
 
   const horas = [];
   // (?<!\d) e (?!\d) impedem casar pedaço de número grande (ex.: 2026)
-  const re = /(?<!\d)(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})|\s*h)?(?!\d)/g;
+  /* 🚨 02/12/2026 (caso Jonathas): "22:0" (faltou um zero) era lido como DUAS horas, 22h e 00h, e o bot
+     montou o evento das 13:00 as 00:00. Depois dos dois-pontos, 1 digito so e o minuto incompleto:
+     "22:0" = 22:00 e "22:3" = 22:30. */
+  const re = /(?<!\d)(\d{1,2})(?:\s*:\s*(\d{1,2})|\s*h(?:\s*(\d{2}))?)?(?!\d)/g;
   let m;
   while ((m = re.exec(txt)) !== null) {
     let hora  = parseInt(m[1], 10);
-    const min = m[2] ? parseInt(m[2], 10) : 0;
+    const min = m[2] ? (m[2].length === 1 ? parseInt(m[2], 10) * 10 : parseInt(m[2], 10)) : (m[3] ? parseInt(m[3], 10) : 0);
 
     /* 🚨 24h E 24:00 SÃO MEIA-NOITE, não hora inválida (Mario, 18/08/2026).
        Muita gente escreve o fim da festa assim. Antes caíam no `hora > 23` e

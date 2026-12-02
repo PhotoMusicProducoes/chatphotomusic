@@ -4515,14 +4515,70 @@ function registrarServicoDetalhado(session, servico) {
    orçamento", "3 é só") segue funcionando: a resposta é traduzida pela ação, não pela posição. */
 const CABECALHO_MENU_POS = "Gostou da nossa proposta? 😊📸\nComo posso te ajudar agora?";
 
-function montarMenuPosOrcamento(_session) {
+function montarMenuPosOrcamento(session) {
   return [
     { acao: "contratar", label: "✅ *Quero contratar*" },   // 14/11 (Mario): só a 1 com emoji, em negrito
     { acao: "duvida",    label: "Tenho uma dúvida" },
     { acao: "detalhes",  label: "Quero conhecer mais detalhes dos serviços" },
+    // 02/12/2026 (Mario, caso Jonathas): evento de 7h ou mais orçado inteiro -> refazer com menos horas
+    ...(podeOrcarMenosHoras(session) ? [{ acao: "menos_horas", label: "Quero este orçamento com *menos horas*" }] : []),
     { acao: "orcamento", label: "Quero outro orçamento" },
     { acao: "fim",       label: "Por enquanto é só, obrigado(a)" },
   ].map((o, i) => ({ ...o, id: String(i + 1) }));
+}
+
+/* ⏰ MESMO ORÇAMENTO COM MENOS HORAS (Mario, 02/12/2026, caso Jonathas): evento de 13h às 22h, o cliente
+   escolheu "o evento todo", recebeu o orçamento de 9h+ e depois queria o MESMO orçamento só com 4 horas.
+   Caiu em "outro orçamento" (outro serviço). Agora, quando o orçamento saiu com 7 horas ou mais, o menu
+   final oferece refazer os MESMOS serviços com menos horas: pergunta quantas e manda a proposta nova.
+   O serviço começa no início do evento; outro horário dentro do evento a equipe combina com o cliente. */
+function podeOrcarMenosHoras(session) {
+  const o = (session && session.orcamento) || {};
+  return (o.servicosEnviados || []).length > 0 && (Number(o.dias) || 1) <= 1 && !temDoisPeriodos(o)
+    && !!o.horaInicio && !!o.horaFim && Number(o.horas) >= HORAS_PERGUNTAR_PERIODO_SERVICO;
+}
+const HORAS_POR_EXTENSO = { uma: 1, um: 1, duas: 2, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10 };
+/** "4", "4h", "4 horas", "apenas 4 horas", "quatro horas" -> 4. Nada de hora de relógio ("14:00") nem data. */
+function lerHorasPedidas(texto) {
+  const n = normalizarParaBusca(texto);
+  if (/\d\s*:\s*\d|\d\s*\/\s*\d/.test(n)) return 0;
+  const m = n.match(/(?<!\d)(\d{1,2})(?!\d)/);
+  if (m) return Number(m[1]);
+  const w = n.match(/\b(uma|um|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez)\b/);
+  return w ? HORAS_POR_EXTENSO[w[1]] : 0;
+}
+function somarMinutosHorario(h, minutos) {
+  const t = (minutosDoHorario(h) + minutos) % (24 * 60);
+  return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+}
+async function perguntarMenosHoras(chatId, session) {
+  const o = session.orcamento;
+  session.step = "orcamento_menos_horas";
+  await enviarPerguntaESalvar(chatId, session,
+    `Claro! 😊 O orçamento que você recebeu é de *${o.horas} horas* (das ${o.horaInicio} às ${o.horaFim}).\n\n*Quantas horas de serviço* você quer? (ex: *4*)`);
+}
+async function aplicarMenosHoras(chatId, session, horas) {
+  const o = session.orcamento;
+  if (!horas || horas < 1) {
+    await sendText(chatId, "*⚠ Responda só com o número de horas*, por exemplo *4*.");
+    return;
+  }
+  if (horas >= Number(o.horas)) {
+    await sendText(chatId, `O orçamento que você recebeu já é de *${o.horas} horas*. 😊 Para menos tempo, responda com um número menor, por exemplo *4*.`);
+    return;
+  }
+  if (!o.horarioEvento) o.horarioEvento = { inicio: o.horaInicio, fim: o.horaFim };   // o horário do EVENTO fica guardado
+  const ini = o.horarioEvento.inicio, fim = somarMinutosHorario(ini, horas * 60);
+  o.horaInicio = ini; o.horaFim = fim;
+  o.duracao = calcularDuracaoEvento(ini, fim);
+  o.horas = horas;
+  o.periodoServicoDecidido = true;
+  const lista = [...(o.servicosEnviados || [])];
+  o.servicosEnviados = []; o.linksOrcamento = {};   // proposta NOVA, só com o período pedido
+  console.log(`⏰ ${chatId}: mesmo orçamento com ${horas}h (${lista.join(",")})`);
+  await sendTyping(chatId);
+  await sendText(chatId, `Perfeito! ⏰ Vou refazer o orçamento com *${horas} horas* de serviço (das *${ini}* às *${fim}*, dentro do evento das ${o.horarioEvento.inicio} às ${o.horarioEvento.fim}). Se preferir outro horário dentro do evento, é só me avisar. 😊`);
+  await enviarMultiplosOrcamentos(chatId, lista);
 }
 
 function textoMenuPos(opcoes, cabecalho) {
@@ -4543,6 +4599,8 @@ async function enviarMenuPos(chatId, opcoes, cabecalho) {
 function acaoMenuPosPorTexto(texto) {
   const n = String(texto || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   if (!n || /^\d+$/.test(n)) return "";
+  // 02/12: "o mesmo orçamento pra um período de apenas 4 horas", "com menos horas", "período menor"
+  if (/menos horas|menos tempo|periodo menor|menor periodo/.test(n) || (/\bmesmo orcamento|\bperiodo\b|\bapenas\b|\bso\b/.test(n) && /\d{1,2}\s*(h\b|hs\b|hrs?\b|horas?\b)/.test(n))) return "menos_horas";
   if (/\bduvida|\bpergunta/.test(n)) return "duvida";
   if (/\b(outro|novo|mais)\s+orcamento|\borcar\s+outr/.test(n)) return "orcamento";
   if (/\bdetalhe|\bconhecer\b|\bfotos?\b|\bvideos?\b/.test(n)) return "detalhes";
@@ -4631,6 +4689,18 @@ async function processarOrcamentoPos(chatId, session, corpoMensagem) {
     await sendTyping(chatId);
     await sendText(chatId, "Foi um prazer te atender! ❤️ Quando quiser, é só me chamar por aqui. 😊");
     session.step = "finalizado";
+    return;
+  }
+
+  if (escolha.acao === "menos_horas") {
+    if (!podeOrcarMenosHoras(session)) {   // texto escrito sem orçamento longo: segue como dúvida para a equipe
+      session.step = "orcamento_duvida";
+      await encaminharDuvidaPos(chatId, session, corpoMensagem);
+      return;
+    }
+    const jaDisse = lerHorasPedidas(corpoMensagem);   // "o mesmo orçamento com apenas 4 horas": já vem o número
+    if (!/^\d+$/.test(String(corpoMensagem).trim()) && jaDisse) { await aplicarMenosHoras(chatId, session, jaDisse); return; }
+    await perguntarMenosHoras(chatId, session);
     return;
   }
 
@@ -9429,6 +9499,13 @@ const resumoEucaristia =
   // ======================================================
   if (session.step === "orcamento_pos") {
     await processarOrcamentoPos(chatId, session, corpoMensagem);
+    return;
+  }
+
+  // 02/12/2026: "Quero este orçamento com menos horas" - quantas horas
+  if (session.step === "orcamento_menos_horas") {
+    if (/^(voltar|cancelar|menu)$/.test(normalizarParaBusca(corpoMensagem).trim())) { await perguntarPosOrcamento(chatId, session); return; }
+    await aplicarMenosHoras(chatId, session, lerHorasPedidas(corpoMensagem));
     return;
   }
 
