@@ -4706,6 +4706,11 @@ async function processarOrcamentoPos(chatId, session, corpoMensagem) {
       return;
     }
     session.step = "orcamento_escolher_servico";
+    /* 🖼️ 02/12/2026 (Mario): no "Quero outro orçamento" a IMAGEM dos serviços volta antes da lista, para o
+       cliente ver de novo o que é cada um. Os números da imagem são os mesmos da lista. Falha = só a lista. */
+    if (process.env.MENU_SERVICOS_IMAGEM !== "0") {
+      try { await sendTyping(chatId); await sendFileByUrl(chatId, URL_MENU_SERVICOS_IMG); } catch (e) { console.warn(`⚠️ imagem do menu de serviços (outro orçamento): ${e.message}`); }
+    }
     await sendTyping(chatId);
     /* 🚨 id da lista = número de EXIBIÇÃO, nunca o id interno. Com o id
        interno, o Totem Retrô viraria "13" e o parser leria 1 e 3. */

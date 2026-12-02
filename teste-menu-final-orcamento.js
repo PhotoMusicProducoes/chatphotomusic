@@ -18,7 +18,8 @@ utils.sendText       = async (c, t) => { enviados.push([String(c), String(t)]); 
 utils.sendTyping     = async () => {};
 utils.sendButtonList = async (c, t, o) => { enviados.push([String(c), "BOTOES: " + numerado(t, o)]); return true; };
 utils.sendOptionList = async (c, t, o) => { enviados.push([String(c), "LISTA: " + numerado(t, o)]); return true; };
-utils.sendFileByUrl  = async () => true;
+const arquivos = [];
+utils.sendFileByUrl  = async (_c, url) => { arquivos.push(String(url)); return true; };
 require("./utils/intervaloEnvio.js").esperaEntreEnvios = () => 0;
 require("./services/avaliacaoEmpresa.js").enviarAvaliacaoEmpresa = async () => {};
 
@@ -119,7 +120,9 @@ async function comMenu(chat, extra) {
 
   console.log("\n— 4. OUTRO ORÇAMENTO —");
   s = await comMenu(A);
+  arquivos.length = 0;
   await cliente(A, "4");
+  checar("4: manda de novo a IMAGEM dos serviços antes da lista (02/12)", arquivos.some(u => /menu-servicos\.jpg$/.test(u)), arquivos.join(" | "));
   checar("4: oferece os serviços ainda não orçados, sem apagar o anterior",
     /De qual outro serviço/.test(paraCliente(A)) && !/Foto Cabine/.test(paraCliente(A)) && sessions[A].orcamento.servicosEnviados.join() === "1" && sessions[A].step === "orcamento_escolher_servico", paraCliente(A));
   s = await comMenu(A, { orcamento: { nome: "Cliente Teste", servicosEnviados: [1, 13, 2, 3, 4, 5, 6, 7, 8], servicosDetalhados: [] } });
