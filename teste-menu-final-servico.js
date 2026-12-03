@@ -73,6 +73,17 @@ async function comMenu(chat) {
   await cliente(A, "A cabine tem impressão na hora?");
   checar("serviço que já recebeu + pergunta: equipe responde (não manda orçamento de novo)", /Recebi a sua dúvida/.test(paraCliente(A)) && sessions[A].orcamento.servicosEnviados.join() === "1", paraCliente(A));
 
+  console.log("\n— agradecimento / 'vou passar e retorno' —");
+  await comMenu(A);
+  await cliente(A, "Ok, obrigada!\nVou está passando para o setor financeiro da empresa e entro em contato!");
+  checar("caso real: NÃO vira dúvida, encerra com 'fico no aguardo'", /Fico no aguardo/.test(paraCliente(A)) && !/Recebi a sua dúvida/.test(paraCliente(A)) && paraOperador() === "" && sessions[A].step === "finalizado", paraCliente(A) + " | " + paraOperador());
+  await comMenu(A);
+  await cliente(A, "Muito obrigada pela atenção, vou ver com meu marido");
+  checar("'vou ver com meu marido': encerra, sem chamar a equipe", sessions[A].step === "finalizado" && paraOperador() === "", paraCliente(A));
+  await comMenu(A);
+  await cliente(A, "Obrigada! Mas a cabine imprime na hora?");
+  checar("agradecimento COM pergunta continua indo para a equipe", /Recebi a sua dúvida/.test(paraCliente(A)), paraCliente(A));
+
   console.log("\n— o de sempre —");
   await comMenu(A);
   await cliente(A, "xyz");

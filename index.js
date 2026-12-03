@@ -4648,9 +4648,14 @@ function acaoMenuPosPorTexto(texto) {
   if (/\b(outro|novo|mais)\s+orcamento|\borcar\s+outr/.test(n)) return "orcamento";
   if (/\bdetalhe|\bconhecer\b|\bfotos?\b|\bvideos?\b/.test(n)) return "detalhes";
   if (/\bcontrat|\bfechar\b/.test(n) && !/\bnao\b/.test(n)) return "contratar";
-  if (/^(so isso|e so|era so|por enquanto|obrigad|valeu|nao,? obrigad|ta otimo|esta otimo|tudo certo)/.test(n)) return "fim";
+  if (/^(so isso|e so|era so|por enquanto|obrigad|valeu|nao,? obrigad|ta otimo|esta otimo|tudo certo)/.test(n) && !/[?]/.test(String(texto || ""))) return "fim";   // 03/12: "Obrigada! Mas...?" e pergunta
+  /* 03/12/2026 (Mario): "Ok, obrigada! Vou passar para o setor financeiro da empresa e entro em contato!" foi
+     tratado como DÚVIDA e a equipe foi chamada. Agradecimento / "vou ver e retorno", sem pergunta, é encerramento. */
+  if (!/\?/.test(String(texto || "")) && RE_RETORNO_DEPOIS.test(n)) return "fim";
+  if (!/\?/.test(String(texto || "")) && /\b(obrigad|valeu|agradec)/.test(n)) return "fim";
   return "";
 }
+const RE_RETORNO_DEPOIS = /\b(vou|vamos|irei|iremos) (estar )?(passar|passando|levar|mostrar|ver|analisar|avaliar|conversar|falar|pensar|decidir|consultar|verificar)|\bentr(o|amos|arei|aremos) em contato|\b(te|lhe|vos) (aviso|retorno|dou retorno)|\bdou (um )?retorno|\bfico no aguardo|\bdepois (eu )?(te )?(falo|retorno|aviso|chamo)/;
 
 /** Texto com 2+ eventos (13/11/2026, caso Raquel): termina a proposta de um e comeca a do proximo, reaproveitando o que e comum. */
 async function iniciarProximoEvento(chatId, session) {
@@ -4755,7 +4760,9 @@ async function processarOrcamentoPos(chatId, session, corpoMensagem) {
     /* Encerra com educação. NÃO marca como perdido, não pausa follow-up nem bloqueia contato:
        só para de perguntar. Se ele voltar com um número do menu, o fluxo reabre. */
     await sendTyping(chatId);
-    await sendText(chatId, "Foi um prazer te atender! ❤️ Quando quiser, é só me chamar por aqui. 😊");
+    await sendText(chatId, RE_RETORNO_DEPOIS.test(normalizarParaBusca(corpoMensagem || ""))
+      ? "Combinado! ❤️ Fico no aguardo. Qualquer dúvida, é só me chamar por aqui. 😊"   // 03/12: "vou passar ao financeiro e retorno"
+      : "Foi um prazer te atender! ❤️ Quando quiser, é só me chamar por aqui. 😊");
     session.step = "finalizado";
     return;
   }
