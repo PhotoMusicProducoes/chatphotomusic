@@ -1241,6 +1241,48 @@ async function avisarLeadRespondeu(telefone, texto, extra = {}) {
      plugin antigo ou cliente sem lead = segue o fluxo de sempre.
    Devolve true quando tratou (o handler para aqui).
    ====================================================== */
+function ehSoCumprimento(texto) {
+  return /^(oi+|ola|ole|opa|eai|e ai|hey|bom dia|boa tarde|boa noite|tudo bem)([\s!.,?]+(tudo bem|td bem|como vai))?[\s!.,?]*$/
+    .test(normalizarParaBusca(texto || "").trim());
+}
+
+/** 🔁 03/12/2026: quem voltou depois do "Sair" disse o que quer. Entendeu -> atende; não entendeu -> chama a equipe. */
+async function atenderRetorno(chatId, session, texto) {
+  const o = session.orcamento || {};
+  const jaOrcou = Array.isArray(o.servicosEnviados) && o.servicosEnviados.length > 0;
+  const n = normalizarParaBusca(texto || "");
+  if (jaOrcou) {
+    const acao = acaoMenuPosPorTexto(texto);   // contratar, dúvida, detalhes, menos horas, outro orçamento, é só
+    if (acao || /\bmenu\b|\bopco(es)?\b|\borcamento\b/.test(n)) {
+      session.step = "orcamento_pos";
+      if (acao) { await processarOrcamentoPos(chatId, session, texto); return; }
+      await perguntarPosOrcamento(chatId, session);
+      return;
+    }
+  } else if (/\borcamento|\bvalor|\bpreco|\bquanto|\bcontinuar|\bcotac/.test(n)) {
+    session.step = session.stepAnterior && !["pausado_followup", "retorno_como_ajudar"].includes(session.stepAnterior) ? session.stepAnterior : "";
+    if (session.step && session.ultimaPerguntaNaoRespondida) {
+      await sendTyping(chatId);
+      await sendText(chatId, "Claro! Vamos continuar de onde paramos. 😊");
+      await sendText(chatId, session.ultimaPerguntaNaoRespondida);
+      return;
+    }
+    await mostrarMenuInicial(chatId);
+    return;
+  }
+  // não entendeu: avisa o cliente e passa para a equipe
+  session.step = jaOrcou ? "orcamento_pos" : (session.stepAnterior || "");
+  const nome = session.nome || o.nome || "";
+  try {
+    await sendText(OPERADOR_TELEFONE_ID,
+      "🔁 *Cliente voltou a escrever depois do \"Sair\"*\n" + (nome ? `*${nome}*\n` : "") + `📱 ${chatId}\n\n_"${String(texto || "").slice(0, 400)}"_\n\n` +
+      "O bot não entendeu o pedido e parou neste número: *responda por aqui*. (\"continuar\" volta ao fluxo.)");
+  } catch (e) { console.warn(`⚠️ aviso operador (retorno depois do Sair): ${e.message}`); }
+  await sendTyping(chatId);
+  await sendText(chatId, "Entendi! 😊 Vou chamar alguém da nossa equipe para te atender por aqui, só um instante.");
+  sessaoAguardandoOperador(chatId, true);
+}
+
 function sessaoAguardandoOperador(chatId, avisado) {
   if (!sessions[chatId]) {
     sessions[chatId] = {
@@ -1325,6 +1367,7 @@ async function tratarFollowupV2(chatId, texto) {
   if (parar) {
     const s = sessaoAguardandoOperador(chatId, false);
     s.optOutLembretes = true;
+    s.saiuPeloSair = Date.now();   // 03/12: se ELE voltar a escrever, o bot volta a atender (ver o guard do pausado_followup)
     limparMarca(chatId);
     if (!data.ja_bloqueado) {
       await sendText(chatId, `Tudo bem${primeiro ? ", *" + primeiro + "*" : ""}! Não vamos mais enviar mensagens por aqui. ` +
@@ -7005,6 +7048,32 @@ async function handleIncomingMessage(message) {
   // antigo para a resposta não colidir. Bot fica quieto e avisa o
   // operador na 1ª resposta do cliente, para ele assumir.
   // ======================================================
+  /* 🔁 VOLTOU DEPOIS DO "SAIR" (Mario, 03/12/2026, caso Jonathas): ele digitou "Sair" (o bot parou os envios),
+     depois "Oi" e pediu "o mesmo orçamento com apenas 4 horas". O bot ficou mudo esperando o operador. Quem volta
+     a escrever por conta própria quer atendimento: o bot retoma. Lembretes automáticos continuam DESLIGADOS
+     (optOutLembretes). Só cumprimento ("Oi"): pergunta "Como posso te ajudar?". Pedido: tenta entender; se não
+     entender, avisa que vai chamar alguém da equipe e passa para o operador. */
+  if (session.step === "pausado_followup" && session.saiuPeloSair) {
+    delete session.saiuPeloSair;
+    console.log(`🔁 ${chatId} voltou a escrever depois do "Sair": bot retoma.`);
+    if (ehSoCumprimento(corpoMensagem)) {
+      session.step = "retorno_como_ajudar";
+      const primeiro = primeiroNomeComposto(session.nome || session.orcamento?.nome || "");
+      await sendTyping(chatId);
+      await sendText(chatId, `Que bom ter você de volta${primeiro ? ", *" + primeiro + "*" : ""}! 😊 Como posso te ajudar?`);
+      return;
+    }
+    await atenderRetorno(chatId, session, corpoMensagem);
+    return;
+  }
+
+  // 03/12/2026: resposta ao "Como posso te ajudar?" de quem voltou depois do "Sair"
+  if (session.step === "retorno_como_ajudar") {
+    if (ehSoCumprimento(corpoMensagem)) { await sendText(chatId, "Me conta: como posso te ajudar? 😊"); return; }
+    await atenderRetorno(chatId, session, corpoMensagem);
+    return;
+  }
+
   if (session.step === "pausado_followup") {
     if (!session.avisouOperadorFollowup) {
       session.avisouOperadorFollowup = true;
