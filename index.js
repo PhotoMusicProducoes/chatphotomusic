@@ -4714,6 +4714,31 @@ async function processarOrcamentoPos(chatId, session, corpoMensagem) {
     return;
   }
 
+  /* 🎯 03/12/2026 (Mario, cliente da Foto Cabine): "Vocês tem a plataforma 360º?" no menu final recebia
+     "Não entendi" e o menu de novo. Serviço citado que ela ainda NÃO recebeu: "Temos sim!" e já manda o
+     orçamento dele com os dados do evento. Pergunta escrita que o menu não entende: vai para a equipe
+     (como a opção "Tenho uma dúvida"), em vez de prender o cliente no "Responda com o número". */
+  if (!escolha) {
+    const jaRecebeu = (session.orcamento && session.orcamento.servicosEnviados) || [];
+    const novos = detectarServicosNoTexto(corpoMensagem).filter(id => !jaRecebeu.includes(id) && SERVICOS_NOMES[id]);
+    if (novos.length) {
+      session.tentativasInvalidasPos = 0;
+      const nomes = novos.map(id => `*${SERVICOS_NOMES[id]}*`).join(" e ");
+      console.log(`🎯 ${chatId} perguntou por serviço no menu final: orçamento de ${novos.join(",")}`);
+      await sendTyping(chatId);
+      await sendText(chatId, `Temos sim! 😊 Já te mando o orçamento de ${nomes} com os dados do seu evento.`);
+      await enviarMultiplosOrcamentos(chatId, novos);
+      return;
+    }
+    const livre = String(corpoMensagem || "").trim();
+    if (/[a-zà-ÿ]/i.test(livre) && (/\?/.test(livre) || livre.split(/\s+/).length >= 3)) {
+      session.tentativasInvalidasPos = 0;
+      console.log(`💬 ${chatId}: pergunta livre no menu final, vai para a equipe`);
+      await encaminharDuvidaPos(chatId, session, livre);
+      return;
+    }
+  }
+
   if (!escolha) {
     session.tentativasInvalidasPos = (session.tentativasInvalidasPos || 0) + 1;
     if (session.tentativasInvalidasPos >= 3) {

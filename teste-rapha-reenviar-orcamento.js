@@ -62,7 +62,8 @@ async function msg(de, t) { enviados.length = 0; await bot.handleIncomingMessage
   console.log("\n— Serviço que ela NÃO recebeu —");
   sessions[CLI].step = "orcamento_pos";
   await msg(CLI, "e o totem retrô?");
-  checar("não reenvia nada que não foi orçado (segue o comportamento de sempre)", !/ARQUIVO/.test(doCliente()), doCliente());
+  // 03/12/2026 (Mario): serviço que ela NÃO recebeu agora ganha orçamento NOVO na hora ("Temos sim!"), não reenvio do antigo
+  checar("serviço não orçado: manda orçamento NOVO dele (03/12), não reenvia o antigo", /Temos sim! 😊 Já te mando o orçamento de \*Totem Retrô\*/.test(doCliente()), doCliente());
 
   console.log("\n— Orçamento ÚNICO de 3 serviços (caso 733, 16/11): a mensagem lista todos, não só o perguntado —");
   const LINK3 = "https://photomusic.com.br/wp-content/uploads/orcamentos/orcamento-733-TESTE.pdf";
