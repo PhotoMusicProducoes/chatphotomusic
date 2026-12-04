@@ -87,6 +87,38 @@ function mensagemDeEncerramento(evento) {
 }
 
 /* Confirma no WordPress; sem isso o mesmo aviso sai no ciclo seguinte. */
+/* 👷 EQUIPE DO EVENTO RECEBE O LINK DOS CONVIDADOS (Mario, 04/12/2026): no início do serviço, cada pessoa da
+   equipe recebe a MESMA mensagem dos convidados, com o link DELA (o link é pessoal, pelo telefone). Assim ninguém
+   precisa pedir o link pelo sistema. Falha de um não segura os outros nem o aviso do contratante. */
+function aberturaDaEquipe(evento, pessoa) {
+  const nome = primeiroNomeComposto((pessoa && pessoa.nome) || "");
+  return `👷 ${nome ? "Olá, *" + nome + "*! " : "Olá! "}O serviço *${evento.nome || "do evento"}* começou.\n\n` +
+    "Abaixo está a mensagem que os convidados recebem, com o *seu* link de acesso. Use para acompanhar a galeria durante o evento. 📸";
+}
+async function enviarLinkEquipe(ev) {
+  const equipe = Array.isArray(ev.equipe) ? ev.equipe : [];
+  for (const p of equipe) {
+    if (!p || !p.telefone) continue;
+    try {
+      await new Promise(r => setTimeout(r, 1500));
+      await sendText(p.telefone, aberturaDaEquipe(ev, p));
+      await new Promise(r => setTimeout(r, 1200));
+      await sendText(p.telefone, montarMensagemEvento({
+        titulo:        ev.titulo,
+        preposicao:    ev.preposicao,
+        tipoCelebracao: ev.tipo_celebracao || "",
+        token:         ev.token_evento,
+        instagram:     ev.instagram || "",
+        instagramNome: ev.instagram_nome || "",
+        googleReview:  ev.google_review || "",
+      }, p.telefone, await marcaDoTelefone(p.telefone)));
+      console.log(`   👷 Link dos convidados enviado à equipe -> ${ev.nome} (${String(p.telefone).slice(-4)})`);
+    } catch (e) {
+      console.error(`   ❌ Link da equipe (evento #${ev.id}): ${e.message}`);
+    }
+  }
+}
+
 async function marcarEnviado(idEvento, tipo) {
   await axios.post(
     `${PM_API_BASE}/eventos-avisos/marcar`,
@@ -129,6 +161,7 @@ async function executarAvisosGaleria() {
 
           await marcarEnviado(ev.id, "inicio");
           console.log(`   ✅ Aviso de INÍCIO enviado -> ${ev.nome} (${ev.telefone})`);
+          await enviarLinkEquipe(ev);   // 04/12: a equipe do evento recebe o link dos convidados (o de cada um)
         } catch (e) {
           console.error(`   ❌ Aviso de início do evento #${ev.id}: ${e.message}`);
         }
