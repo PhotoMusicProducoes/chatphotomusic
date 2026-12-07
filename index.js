@@ -2721,7 +2721,7 @@ function ehPerguntaDeDisponibilidade(texto) {
   return /\b(vaga|vagas|disponibilidade|disponivel|disponiveis|livre|livres|agenda|sobrou|ocupad[oa]|atendem?|conseguem?|da pra|tem como|tem data)\b/.test(t);
 }
 
-async function responderDisponibilidade(chatId, session, texto) {
+async function responderDisponibilidade(chatId, session, texto, opcoes = {}) {
   try {
     if (!ehPerguntaDeDisponibilidade(texto)) return false;
     const cand = acharDataNoTexto(texto);
@@ -2760,6 +2760,7 @@ Sistema: ${resumo}
         (contestada ? "⚠️ *Há evento com CONTRATO AINDA NÃO ASSINADO nessa data*: a data segue disponível até a assinatura, e este cliente é o argumento para o primeiro decidir. Avise os dois.\n\n" : "") +
         "Confirme a disponibilidade com o cliente (o sistema não considera horários nem pré-reservas).");
     } catch (e) { console.warn(`⚠️ aviso de disponibilidade ao operador: ${e.message}`); }
+    if (opcoes.semConvite) return true;   // 07/12/2026: o orçamento já vai na sequência
     await sendTyping(chatId);
     await sendText(chatId, "Quer que eu monte o seu orçamento? É só digitar *1* (Solicitar um orçamento). 😊");
     return true;
@@ -3052,7 +3053,74 @@ function querValorAgora(session, texto) {
   return PASSOS_DADO_DO_EVENTO.has(step) && clienteNaoSabe(texto);
 }
 
+/* ======================================================
+   PEDIU O VALOR COM O EVENTO COMPLETO (07/12/2026 · PM, caso Rafael / orçamento 871)
+   Já tinha dado tudo (casamento, 80 convidados, data, 18h às 22h, Camboinhas) e, em "Onde nos encontrou?",
+   escreveu "só gostaria de saber o valor e se tem disponibilidade". O bot respondeu com a estimativa de
+   "4 e 5 horas" e pediu convidados, data e local de novo. Agora mostra os dados DELE e segue direto para a
+   proposta definitiva (o mesmo envio do "Sim, quero o orçamento"), sem as perguntas opcionais.
+   ====================================================== */
+const PASSOS_EVENTO_COMPLETO = new Set([
+  "orcamento_onde_encontrou", "orcamento_detalhes", "orcamento_confirmar",
+  "coletar_email_opcional", "coletar_email_valor", "coletar_nascimento_opcional", "coletar_nascimento_valor",
+]);
+
+/** Dados do evento que o cliente ainda não informou (nomes para a mensagem). */
+function dadosQueFaltamDoEvento(orc) {
+  const falta = [];
+  if (!orc.convidados) falta.push("a quantidade de convidados");
+  if (!orc.data && !(orc.datasCorporativo || []).length && !(orc.diasDetalhes || []).length) falta.push("a data");
+  if (!orc.horaInicio || !orc.horaFim) falta.push("o horário");
+  if (!String(orc.bairro || "").trim() && !String(orc.cidade || "").trim()) falta.push("o local");
+  return falta;
+}
+
+function eventoCompletoParaOrcar(session) {
+  const orc = (session && session.orcamento) || {};
+  return PASSOS_EVENTO_COMPLETO.has(session && session.step)
+    && Array.isArray(orc.servicosPrevios) && orc.servicosPrevios.length > 0
+    && !!orc.celebracaoId && dadosQueFaltamDoEvento(orc).length === 0;
+}
+
+async function enviarOrcamentoComDadosInformados(chatId, session, texto) {
+  const orc = session.orcamento;
+  const previos = [...orc.servicosPrevios];
+  const umHorario = !temDoisPeriodos(orc) && !((orc.diasDetalhes || []).length > 1);
+  const horario = umHorario ? `${orc.horaInicio} às ${orc.horaFim}` : valorCampoResumo(orc, "hora_ini");
+  const local = [orc.salao, orc.bairro, orc.cidade].filter(Boolean).join(", ");
+  console.log(`💬 ${chatId} pediu o valor em "${session.step}" com o evento completo: proposta definitiva direto.`);
+  session.correcaoFila = null;
+  session.correcaoAtual = null;
+  session.tentativasInvalidasEscolher = 0;
+
+  await sendTyping(chatId);
+  await sendText(chatId,
+    "Claro! 😊 Já tenho os dados do seu evento:\n\n" +
+    `🎉 *${textoCelebracao(orc)}*\n` +
+    `📅 *${valorCampoResumo(orc, "data")}*\n` +
+    `🕒 *${horario}*\n` +
+    `👥 *${orc.convidados} convidados*\n` +
+    `📍 *${local}*\n\n` +
+    "Vou te enviar o seu orçamento agora! ❤️");
+
+  // "...e se tem disponibilidade para a data": responde pela agenda, com a data que ele já informou
+  if (ehPerguntaDeDisponibilidade(texto)) {
+    const nomes = previos.map(id => SERVICOS_NOMES[id]).filter(Boolean).join(" e ");
+    const respondeu = orc.data && await responderDisponibilidade(chatId, session, `tem disponibilidade dia ${orc.data} ${nomes}`, { semConvite: true });
+    if (!respondeu) {
+      await sendText(chatId, "Vou pedir para a nossa equipe confirmar a disponibilidade da sua data e te responder por aqui. 🙏");
+      try { await sendText(OPERADOR_TELEFONE_ID, `📅 *Confirmar disponibilidade* - ${chatId}\nData: *${valorCampoResumo(orc, "data")}*\nServiços: ${nomes}\n\nO cliente perguntou e a agenda não respondeu sozinha.`); }
+      catch (e) { console.warn(`⚠️ aviso de disponibilidade ao operador: ${e.message}`); }
+    }
+  }
+
+  const todos = TODOS_SERVICOS.every(s => previos.includes(s) || (s === 8 && previos.includes(7)));
+  await enviarMultiplosOrcamentos(chatId, previos, { todos });
+  session.primeiraRodadaFinalizada = true;
+}
+
 async function enviarValorImediato(chatId, session, texto) {
+  if (eventoCompletoParaOrcar(session)) return enviarOrcamentoComDadosInformados(chatId, session, texto);
   const orc = session.orcamento = session.orcamento || { servicosEnviados: [] };
   // Várias intenções numa mensagem só ("150 pessoas, quanto fica?"): o dado que veio junto fica guardado.
   if (session.step === "orcamento_convidados" && !orc.convidados) {
@@ -3065,10 +3133,17 @@ async function enviarValorImediato(chatId, session, texto) {
   const ref = [];
   if (!orc.convidados) ref.push("até 200 convidados");
   console.log(`💬 ${chatId} pediu o valor / não sabe o dado em "${session.step}": preliminar na hora${previos ? " (serviço escolhido)" : " (enxuto)"}.`);
+  // 07/12/2026: só pede o que o cliente AINDA não informou, e usa o horário dele quando já existe
+  // (o preliminar enxuto, de quem não escolheu serviço, é sempre em 4 e 5 horas)
+  const falta = dadosQueFaltamDoEvento(orc);
+  const faltaTxt = falta.length > 1 ? falta.slice(0, -1).join(", ") + " e " + falta[falta.length - 1] : (falta[0] || "");
+  const comHorario = previos && orc.horaInicio && orc.horaFim && !temDoisPeriodos(orc) && !((orc.diasDetalhes || []).length > 1);
   const textoAbertura =
-    "Claro! 😊 Você não precisa ter todos os detalhes definidos para conhecer nossos valores.\n\n" +
-    "Vou te apresentar uma estimativa inicial com opções de *4 e 5 horas*. 📸\n\n" +
-    "Depois, quando souber a quantidade de convidados, a data e o local, ajustamos o orçamento para o seu evento.\n\n" +
+    (falta.length ? "Claro! 😊 Você não precisa ter todos os detalhes definidos para conhecer nossos valores.\n\n" : "Claro! 😊\n\n") +
+    (comHorario
+      ? `Vou te apresentar os valores para o seu horário, das *${orc.horaInicio} às ${orc.horaFim}*. 📸\n\n`
+      : "Vou te apresentar uma estimativa inicial com opções de *4 e 5 horas*. 📸\n\n") +
+    (falta.length ? `Depois, quando souber ${faltaTxt}, ajustamos o orçamento para o seu evento.\n\n` : "") +
     "Vou te mostrar as opções disponíveis! ❤️" +
     (ref.length ? `\n\n_Estimativa: ${ref.join(", ")}._` : "");
   await enviarOrcamentosAutomaticos(chatId, session, previos, { textoAbertura, enxuto: !previos });
