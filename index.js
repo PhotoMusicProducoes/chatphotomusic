@@ -759,7 +759,7 @@ const PASSOS_OPCIONAIS_ORCAMENTO = new Set([
 // Passos do orçamento que NÃO são coleta (já recebeu o orçamento): ali "não
 // quero mais" significa "chega de orçamentos" e já tem tratamento próprio.
 const PASSOS_POS_ORCAMENTO = new Set([
-  "orcamento_pos", "orcamento_mais_servicos", "orcamento_escolher_detalhe", "orcamento_duvida"
+  "orcamento_pos", "orcamento_mais_servicos", "orcamento_escolher_detalhe", "orcamento_duvida", "orcamento_tirar_servico"
 ]);
 
 function passoDeColetaDoOrcamento(session) {
@@ -3899,7 +3899,7 @@ async function enviarMultiplosOrcamentos(chatId, listaServicos, opcoes = {}) {
 
   /* ✨ TOTEM RETRO JUNTO (Mario, 13/11/2026): pediu Totem Fotografico, ou Foto Cabine num casamento, recebe
      tambem o Totem Retro (servico novo, pouca gente conhece). Regra em utils/entendimentoLivre.js. */
-  if (!opcoes.todos) {
+  if (!opcoes.todos && !opcoes.semSugestao) {
     const comRetro = comRetroSugerido(listaServicos, orc.celebracaoId);
     if (comRetro.length > listaServicos.length) {
       console.log(`✨ ${chatId}: Totem Retrô incluído junto (${listaServicos.join(",")} -> ${comRetro.join(",")})`);
@@ -4149,6 +4149,7 @@ const SERVICO_TOTEM_RETRO = 13;
    escritos em ascii. As bordas `\b` são obrigatórias: sem elas "som" casa
    dentro de "somos" (a própria mensagem de boas-vindas diz "Somos a empresa").
 */
+const { lerAlteracaoDeServicos } = require("./utils/alterarServicos.js");
 const PALAVRAS_SERVICO = [
   { id: 13, re: /\b(totem\s*retro|retro)\b/ },
   { id: 1,  re: /\b(foto\s*cabine|cabine\s*de\s*foto|cabine|photo\s*booth|fotocabine)\b/ },
@@ -4699,6 +4700,56 @@ async function aplicarMenosHoras(chatId, session, horas) {
   await enviarMultiplosOrcamentos(chatId, lista);
 }
 
+/* ✂️ TIRAR, TROCAR OU FICAR SÓ COM ALGUNS SERVIÇOS (Mario, 08/12/2026, caso Eduarda). Ver utils/alterarServicos.js.
+   Vale no menu final, na lista do "outro orçamento", na "dúvida" e depois de encerrar. Devolve true quando tratou. */
+function servicosDoOrcamentoAtual(session) {
+  const o = (session && session.orcamento) || {};
+  const enviados = (o.servicosEnviados || []).map(Number).filter(id => SERVICOS_NOMES[id]);
+  const automaticos = (o.servicosAutomaticos || []).map(Number);
+  const escolhidos = enviados.filter(id => !automaticos.includes(id));   // o catálogo do envio automático não foi escolha dele
+  return escolhidos.length ? escolhidos : enviados;
+}
+
+async function perguntarQualTirar(chatId, session) {
+  session.step = "orcamento_tirar_servico";
+  await enviarPerguntaESalvar(chatId, session,
+    "Claro! 😊 *Qual serviço você quer tirar do orçamento?* (digite o número)\n\n" + linhasMenuServicos(servicosDoOrcamentoAtual(session)) +
+    "\n\n_Para deixar como está, escreva *voltar*._");
+}
+
+async function refazerComServicos(chatId, session, alt) {
+  if (alt.lista.length === 1 && alt.lista[0] === 8) {
+    await sendTyping(chatId);
+    await sendText(chatId, "⚠️ A *Iluminação de Pista de Dança* não pode ser contratada sozinha, só junto com outro serviço. 😊");
+    await perguntarPosOrcamento(chatId, session, "Posso te ajudar em mais alguma coisa?");
+    return;
+  }
+  const o = session.orcamento;
+  const nomes = (ids) => ids.map(id => `*${SERVICOS_NOMES[id]}*`).join(", ").replace(/, ([^,]*)$/, " e $1");
+  o.servicosEnviados = []; o.linksOrcamento = {};   // proposta NOVA: sem juntar com a anterior
+  o.servicosPrevios = [...alt.lista];
+  session._duvidaTipo = "";
+  session.tentativasInvalidasPos = 0;
+  session.tentativasInvalidasEscolher = 0;
+  console.log(`✂️ ${chatId}: orçamento refeito com ${alt.lista.join(",")} (tirou ${alt.tirou.join(",") || "nada"})`);
+  await sendTyping(chatId);
+  await sendText(chatId, `Perfeito! 😊 Vou refazer o seu orçamento com ${nomes(alt.lista)}.` +
+    (alt.tirou.length ? `\n\nTirei: ${nomes(alt.tirou)}.` : "") + "\n\n_Esta proposta substitui a anterior._");
+  await enviarMultiplosOrcamentos(chatId, [...alt.lista], { semSugestao: true });
+}
+
+async function tratarAlteracaoDeServicos(chatId, session, texto, opcoes = {}) {
+  const alt = lerAlteracaoDeServicos(texto, servicosDoOrcamentoAtual(session), PALAVRAS_SERVICO, EXIBICAO_PARA_ID, opcoes);
+  if (!alt) return false;
+  if (alt.perguntar) {
+    if (servicosDoOrcamentoAtual(session).length < 2) return false;
+    await perguntarQualTirar(chatId, session);
+    return true;
+  }
+  await refazerComServicos(chatId, session, alt);
+  return true;
+}
+
 function textoMenuPos(opcoes, cabecalho) {
   return `${cabecalho || CABECALHO_MENU_POS}\n\n` + opcoes.map(o => `*${o.id}* - ${o.label}`).join("\n");
 }
@@ -4783,6 +4834,7 @@ async function encaminharDuvidaPos(chatId, session, texto) {
 async function processarOrcamentoPos(chatId, session, corpoMensagem) {
   const opcoes  = session._menuPos || montarMenuPosOrcamento(session);
   let escolha = opcoes.find(o => o.id === String(corpoMensagem).trim());
+  if (!escolha && await tratarAlteracaoDeServicos(chatId, session, corpoMensagem)) return;
   if (!escolha) {
     const acao = acaoMenuPosPorTexto(corpoMensagem);
     if (acao) escolha = opcoes.find(o => o.acao === acao) || montarMenuPosOrcamento(session).find(o => o.acao === acao);
@@ -4936,7 +4988,8 @@ async function processarOrcamentoPos(chatId, session, corpoMensagem) {
        interno, o Totem Retrô viraria "13" e o parser leria 1 e 3. */
     await sendOptionList(
       chatId,
-      "De qual outro serviço você deseja orçamento?",
+      "De qual outro serviço você deseja orçamento?" +
+        (servicosDoOrcamentoAtual(session).length > 1 ? "\n\n✂️ Quer *tirar* um serviço do que já recebeu? Escreva *tirar* e o nome dele." : ""),
       restantes
         .filter(s => numeroExibicao(s) !== null)
         .sort((a, b) => numeroExibicao(a) - numeroExibicao(b))
@@ -7129,6 +7182,7 @@ async function handleIncomingMessage(message) {
       await processarOrcamentoPos(chatId, sFin, corpoMensagem);
       return;
     }
+    if (await tratarAlteracaoDeServicos(chatId, sFin, corpoMensagem)) return;   // 08/12/2026: "queria sem a lembrança"
     // 13/11/2026: pediu de novo o orçamento que já recebeu ("quero do 360", "não achei")
     if (await reenviarOrcamentoPedido(chatId, sFin, corpoMensagem)) return;
     console.log(`ℹ️ Sessão finalizada para ${chatId}. Mensagem ignorada.`);
@@ -9589,7 +9643,10 @@ const resumoEucaristia =
   // ORÇAMENTO — PRIMEIRA RODADA DE SERVIÇOS
   // ======================================================
   if (session.step === "orcamento_escolher_servico") {
+    // 08/12/2026: "quero retirar a 5" era lido como "quero a 5"
+    if (await tratarAlteracaoDeServicos(chatId, session, corpoMensagem, { numeros: true })) return;
     const servicos = extrairServicosDaMensagem(corpoMensagem);
+    if (!servicos.length) servicos.push(...detectarServicosNoTexto(corpoMensagem).filter(id => SERVICOS_NOMES[id]));   // "cabine" escrito
 
     if (servicos.length === 0) {
       // Após 3 tentativas inválidas → auto-pausa e chama o operador
@@ -9598,7 +9655,11 @@ const resumoEucaristia =
         await autoPausarFluxo(chatId, session, "respostas inválidas na escolha de serviços");
         return;
       }
-      await sendText(chatId, "*⚠ Digite pelo menos um número válido entre 1 e 9* (9 = todos os serviços).");
+      const jaTem = servicosDoOrcamentoAtual(session);
+      if (!jaTem.length) { await sendText(chatId, "*⚠ Digite pelo menos um número válido entre 0 e 8* (9 = todos os serviços)."); return; }
+      await sendText(chatId,
+        "Me diga o *número* do serviço que você quer acrescentar 😊\n\n" + linhasMenuServicos(servicosParaOrcar(session)) +
+        (jaTem.length > 1 ? "\n\n✂️ Para *tirar* um serviço do que já recebeu, escreva *tirar* e o nome dele." : ""));
       return;
     }
     // Reseta o contador ao acertar
@@ -9686,7 +9747,19 @@ const resumoEucaristia =
   }
 
   // 14/11/2026: opção 2 do menu final ("Tenho uma dúvida") - o que ele escrever vai para a equipe
+  if (session.step === "orcamento_tirar_servico") {
+    const tT = normalizarParaBusca(corpoMensagem).trim();
+    if (/^(voltar|cancelar|menu|nao|nenhum)$/.test(tT)) { await perguntarPosOrcamento(chatId, session); return; }
+    const altT = lerAlteracaoDeServicos(/^\d+$/.test(tT) ? "tirar " + tT.split("").join(" ") : corpoMensagem, servicosDoOrcamentoAtual(session), PALAVRAS_SERVICO, EXIBICAO_PARA_ID)
+              || lerAlteracaoDeServicos("tirar " + corpoMensagem, servicosDoOrcamentoAtual(session), PALAVRAS_SERVICO, EXIBICAO_PARA_ID);
+    if (altT && altT.lista) { await refazerComServicos(chatId, session, altT); return; }
+    await encaminharDuvidaPos(chatId, session, corpoMensagem);   // não entendeu: a equipe responde
+    return;
+  }
+
   if (session.step === "orcamento_duvida") {
+    // 08/12/2026 (caso Eduarda): "tirar a lembrança e ficar só com a plataforma e o DJ" o bot resolve sozinho
+    if (session._duvidaTipo !== "outro_evento" && await tratarAlteracaoDeServicos(chatId, session, corpoMensagem)) return;
     await encaminharDuvidaPos(chatId, session, corpoMensagem);
     return;
   }
@@ -9812,6 +9885,8 @@ module.exports = {
   resolverLocalOrcamentoManual,
   // idem, para teste-servico-por-extenso.js
   detectarServicosNoTexto,
+  PALAVRAS_SERVICO,
+  EXIBICAO_PARA_ID,
   VEIO_DO_SITE,
   // idem, para teste-pedido-catalogo.js (pedido do catálogo do WhatsApp)
   servicosDoPedidoCatalogo,
