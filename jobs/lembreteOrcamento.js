@@ -31,6 +31,7 @@ const { esperaEntreEnvios } = require("../utils/intervaloEnvio.js");
 const { sendText, sendButtonList, estaPausadoEspecial, estaPausado } = require("../utils/index.js");
 const { sessions } = require("../utils/sessions");
 const { recebeuComemorativa } = require("../utils/carinho.js");
+const { contatoDeEventoRecente } = require("../utils/contatoEvento.js");   // 09/12/2026: caso Paloma
 const { dadosEssenciaisCompletos, dispensarPerguntasExtras, PASSOS_PERGUNTAS_EXTRAS } = require("../utils/orcamentoCompleto.js");   // 09/12/2026: orçamento completo e entregue não é abandono
 
 const TIMEZONE = "America/Sao_Paulo";
@@ -535,6 +536,18 @@ async function executarLembreteOrcamento() {
       const inativo = agora - s.ultimaInteracao;
       if (inativo < H30M) continue;     // ainda cedo
       if (inativo > H_MAX) continue;    // velha demais — ignora
+
+      /* 09/12/2026 (caso Paloma, evento de 07/12): quem tem relação com um evento RECENTE (contratante, representante ou a
+         caixa "Também recebem o link do contratante", até 30 dias depois) e só recebeu o MENU não ganha o lembrete
+         "Vamos montar o seu orçamento?" nem o orçamento preliminar: não é lead frio. Se escolher pedir orçamento (opção 1),
+         o passo a passo e a régua seguem como sempre. */
+      if (s.step === PASSO_MENU_INICIAL) {
+        const ce = await contatoDeEventoRecente(chatId);
+        if (ce) {
+          console.log(`   🎪 ${chatId}: ligado ao evento de ${ce.data_evento} (${ce.origem}), só o menu - sem lembrete nem orçamento automático.`);
+          continue;
+        }
+      }
 
       // Se o cliente avançou de pergunta desde o último lembrete, reinicia o ciclo
       if (s.lembreteOrcStep !== s.step) {
