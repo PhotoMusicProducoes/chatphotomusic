@@ -92,6 +92,12 @@ function mensagemDeEncerramento(evento) {
    precisa pedir o link pelo sistema. Falha de um não segura os outros nem o aviso do contratante. */
 function aberturaDaEquipe(evento, pessoa) {
   const nome = primeiroNomeComposto((pessoa && pessoa.nome) || "");
+  /* 09/12/2026 (Mario): o link dos convidados vai a TODAS as pessoas envolvidas no evento (representante que assina, pessoas
+     da caixa "Também recebem", cerimonialista cadastrada), não só à equipe. Só a EQUIPE é "👷 serviço começou". */
+  if (pessoa && pessoa.papel && pessoa.papel !== "equipe") {
+    return `📸 ${nome ? "Olá, *" + nome + "*! " : "Olá! "}O evento *${evento.nome || ""}* começou.\n\n` +
+      "Abaixo está a mensagem que os convidados recebem, com o *seu* link de acesso às fotos. Use para acompanhar a galeria durante o evento. ❤️";
+  }
   return `👷 ${nome ? "Olá, *" + nome + "*! " : "Olá! "}O serviço *${evento.nome || "do evento"}* começou.\n\n` +
     "Abaixo está a mensagem que os convidados recebem, com o *seu* link de acesso. Use para acompanhar a galeria durante o evento. 📸";
 }
@@ -176,6 +182,19 @@ async function executarAvisosGaleria() {
           await sendText(ev.telefone, mensagemDeEncerramento(ev));
           await marcarEnviado(ev.id, "fim");
           console.log(`   ✅ Aviso de FIM enviado -> ${ev.nome} (${ev.telefone})`);
+          /* 09/12/2026 (Mario): o link do CONTRATANTE (baixa tudo) vai só a quem ASSINOU o contrato e a quem FEZ O CONTATO:
+             além do telefone principal, o representante e o 2º representante (PJ). Quem for a mesma pessoa já recebeu
+             (o plugin não repete). Falha de um não segura os outros. */
+          for (const p of (Array.isArray(ev.contratantes_extra) ? ev.contratantes_extra : [])) {
+            if (!p || !p.telefone) continue;
+            try {
+              await new Promise(r => setTimeout(r, 2500));
+              await sendText(p.telefone, mensagemDeEncerramento(Object.assign({}, ev, { contratante: p.nome || "" })));
+              console.log(`   ✅ Link do contratante também enviado a quem assina -> ${ev.nome} (${String(p.telefone).slice(-4)})`);
+            } catch (e) {
+              console.error(`   ❌ Link do contratante ao representante (evento #${ev.id}): ${e.message}`);
+            }
+          }
         } catch (e) {
           console.error(`   ❌ Aviso de fim do evento #${ev.id}: ${e.message}`);
         }
