@@ -50,7 +50,7 @@ const { PERGUNTA_LEMBRETE, BOTOES_LEMBRETE } = require("./jobs/followupTextosV3.
 const { mensagemAcolhimento, anosDeCasamentoDaResposta, contouQueTemFilhos, PERGUNTA_ANOS_BODAS,
   lerInfoAniversario, generoDoTexto, idadesDoTexto, PERGUNTA_ANIVERSARIO_CRIANCA, PERGUNTA_ANIVERSARIO_ADULTO } = require("./utils/acolhimentoCelebracao.js");
 const { marcaAtiva, limparMarca, qualRespostaRapida, clientePediuParar } = require("./utils/followupRespostaRapida.js");
-const { clienteQuerFechar, soFechado, numeroDoOrcamento, resumoOrcamento, rotuloBotao } = require("./utils/queroContratar.js");
+const { clienteQuerFechar, soFechado, numeroDoOrcamento, resumoOrcamento, rotuloBotao, orcamentosParaContratar } = require("./utils/queroContratar.js");
 const { ehEstrangeiroConhecido, lembrarEstrangeiro, numeroDeEntrada } = require("./utils/numeroEstrangeiro.js");
 const { resetSession } = require("./utils/resetSession");
 // 🤖 Camada de ENTENDIMENTO (Fase 1). Fica desligada até IA_ROTEADOR=1.
@@ -59,7 +59,7 @@ const {
   iaLigada: iaLigadaRoteador,
 } = require("./utils/roteadorIA.js");
 const { criarExtrator: criarExtratorIA } = require("./utils/iaExtrair.js");
-const { acharDataNoTexto, candidatosLocal } = require("./utils/dadosLivres.js");
+const { acharDataNoTexto, acharDiaSemMes, candidatosLocal } = require("./utils/dadosLivres.js");
 // 13/11/2026 (NAZ): ja contratou -> suporte; tirinha -> 3 servicos; data so com numeros. Ver o arquivo.
 const { jaContratou, mencionaTirinha, escolhaTirinha, dataSoNumeros, SERVICOS_TIRINHA, comRetroSugerido, MSG_RETRO_SUGERIDO, ehRespostaAutomatica,
         convidadosDaResposta, celebracaoDoTexto, celebracaoDaIdade, pronomeParente } = require("./utils/entendimentoLivre.js");
@@ -68,6 +68,7 @@ const { prefixoApresentacao } = require("./utils/identidadeRapha.js");
 // 13/11/2026 (NAZ): cliente que volta com orcamento em aberto (caso Luciana). Ver o arquivo.
 const { textoRetorno, opcaoRetorno, linhasOpcoesRetorno, linhaEvento,
         precisaPerguntarAssunto, itensAssunto, linhaItem, textoEscolherAssunto, escolhaItem } = require("./utils/clienteRetorno.js");
+const { dadosEssenciaisCompletos, dispensarPerguntasExtras, PASSOS_PERGUNTAS_EXTRAS } = require("./utils/orcamentoCompleto.js");   // 09/12/2026
 const { extrairBriefing } = require("./utils/briefingLivre.js");
 
 const {
@@ -978,6 +979,7 @@ async function mostrarConfirmacaoOrcamento(chatId, session) {
 // Recalcula os valores derivados após uma correção (duração e deslocamento)
 async function finalizarCorrecoesOrcamento(session) {
   const orc = session.orcamento;
+  orc.alteradoDepoisDoOrcamento = true;   // 09/12/2026: mudou algo, o orçamento precisa sair de novo
   if (orc.horaInicio && orc.horaFim) {
     orc.duracao = calcularDuracaoEvento(orc.horaInicio, orc.horaFim);
     orc.horas   = Number.parseInt(orc.duracao, 10) || orc.horas || 4;
@@ -1890,7 +1892,8 @@ async function tratarQueroContratar(chatId, texto, opc = {}) {
   const todos = Array.isArray(r.orcamentos) ? r.orcamentos : [];
   /* 14/11/2026 (teste do Mario, orçamento 712): orçamento que JÁ VIROU EVENTO não é oferecido de novo para contratar.
      O site marca `evento` em cada orçamento (site antigo sem a marca = todos abertos, como antes). */
-  const lista = todos.filter(o => !o.evento);
+  /* 09/12/2026 (caso Vilma): a lista tem só o que o cliente RECEBEU e sem versões iguais. */
+  const lista = orcamentosParaContratar(todos.filter(o => !o.evento), numero);
   const jaContratados = todos.filter(o => o.evento);
   const citadoContratado = numero ? jaContratados.find(o => o.id === numero) : null;
   if (citadoContratado || (!lista.length && jaContratados.length)) {
@@ -2321,6 +2324,51 @@ async function seguirParaCelebracao(chatId, session) {
     : "Qual o *nome da empresa*? (se preferir não informar, digite *pular*)");
 }
 
+/* 🎯 ORÇAMENTO COMPLETO = PARTE PARA A CONTRATAÇÃO (09/12/2026, caso Rafael, Casamento 19/12).
+   O Rafael recebeu o orçamento com TODOS os dados do evento, voltou no dia seguinte e o bot repetiu detalhes, e-mail e
+   aniversário; a pergunta dele ("vocês têm a data 19/12?") virou "detalhes do evento"; "não quero corrigir mais nada" deu
+   "digite os números"; e o orçamento foi reenviado. Regra: dados essenciais completos + orçamento já entregue = as
+   perguntas extras NÃO voltam e o foco é fechar. */
+async function seguirParaContratar(chatId, session, abertura) {
+  const orc = session.orcamento = session.orcamento || {};
+  orc.situacao = "definitivo";
+  orc.perguntasExtrasDispensadas = true;
+  session.lembreteRetomarStep = null;
+  session.correcaoFila = null;
+  session.correcaoAtual = null;
+  const nome = orc.nome ? primeiroNomeComposto(orc.nome) : "";
+  await sendTyping(chatId);
+  await sendText(chatId, abertura || `Perfeito${nome ? ", *" + nome + "*" : ""}! ❤️ Os dados do seu evento já estão no orçamento que te enviei, então não precisa responder mais nada.`);
+  await sendTyping(chatId);
+  await sendText(chatId, "Para garantir a sua data, é só me dizer o *serviço*, o *pacote* e a *forma de pagamento* que eu envio o link do formulário para gerar o contrato. 😊");
+  await perguntarPosOrcamento(chatId, session, "Se preferir, é só escolher uma opção:");
+}
+
+/** "não quero corrigir mais nada", "tudo certo", "já passei todos os detalhes", "não" -> não há mais o que informar. */
+function querSeguirSemCorrigir(texto) {
+  const t = normalizarParaBusca(String(texto || ""));
+  if (!t || t.length > 80) return false;
+  return /^(nao|n|nada|nenhum|nenhuma|tudo certo|ta certo|esta certo|ta tudo certo|esta tudo certo|so isso|e so isso|sem mais)\b/.test(t)
+      || /\b(nao|nada)\b.*\b(corrigir|mudar|alterar|ajustar|acrescentar|adicionar)\b/.test(t)
+      || /\bja\s+(passei|informei|mandei|falei|enviei|disse)\b/.test(t);
+}
+
+/** Pergunta de disponibilidade em qualquer passo: usa a data do texto ou a do orçamento; sem agenda, a equipe confirma. */
+async function responderDisponibilidadeDoOrcamento(chatId, session, texto) {
+  const orc = session.orcamento || {};
+  const ids = (Array.isArray(orc.servicosPrevios) && orc.servicosPrevios.length ? orc.servicosPrevios : (orc.servicosEnviados || []));
+  const nomes = ids.map(id => SERVICOS_NOMES[id]).filter(Boolean).join(" e ");
+  let ok = await responderDisponibilidade(chatId, session, texto, { semConvite: true });
+  if (!ok && orc.data) ok = await responderDisponibilidade(chatId, session, `tem disponibilidade dia ${orc.data} ${nomes}`, { semConvite: true });
+  if (!ok) {
+    await sendTyping(chatId);
+    await sendText(chatId, "Vou pedir para a nossa equipe confirmar a disponibilidade da sua data e te responder por aqui. 🙏");
+    try { await sendText(OPERADOR_TELEFONE_ID, `📅 *Confirmar disponibilidade* - ${chatId}\nData: *${orc.data ? valorCampoResumo(orc, "data") : "(não informada)"}*\nServiços: ${nomes || "(não informados)"}\n\n"${String(texto || "").slice(0, 300)}"\n\nO cliente perguntou e a agenda não respondeu sozinha.`); }
+    catch (e) { console.warn(`⚠️ aviso de disponibilidade ao operador: ${e.message}`); }
+  }
+  return true;
+}
+
 async function perguntarDetalhes(chatId, session) {
   session.step = "orcamento_detalhes";
   await sendTyping(chatId);
@@ -2724,7 +2772,7 @@ function ehPerguntaDeDisponibilidade(texto) {
 async function responderDisponibilidade(chatId, session, texto, opcoes = {}) {
   try {
     if (!ehPerguntaDeDisponibilidade(texto)) return false;
-    const cand = acharDataNoTexto(texto);
+    const cand = acharDataNoTexto(texto) || acharDiaSemMes(texto);   // 09/12/2026: "sábado dia 12" (sem mês)
     const f = cand ? parsearDataFlex(cand) : null;
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     if (!f || f.date < hoje) return false;
@@ -4424,14 +4472,50 @@ function detectarServicosNoTexto(texto) {
      Foi o banco de medicao que pegou. */
   let resto = t;
   const achados = [];
+  const negados = new Set();
   for (const { id, re } of PALAVRAS_SERVICO) {
-    if (re.test(resto) && !achados.includes(id)) {
+    const g = new RegExp(re.source, "g");
+    let m, achou = false;
+    while ((m = g.exec(resto)) !== null) {
+      achou = true;
+      if (servicoNegadoNoTrecho(resto.slice(Math.max(0, m.index - 60), m.index))) negados.add(id);
+      if (m[0].length === 0) g.lastIndex++;
+    }
+    if (achou && !achados.includes(id)) {
       achados.push(id);
-      resto = resto.replace(re, " ");
+      resto = resto.replace(new RegExp(re.source, "g"), (x) => " ".repeat(x.length));   // mantém as posições para o "não quero" ao lado
     }
   }
-  return achados;
+  /* 09/12/2026 (caso Vilma): o cliente DESCREVE o serviço sem dizer o nome ("aquele que tira a foto, tirinha ou 10x15",
+     "o álbum na hora", "o vídeo em câmera lenta"). Só entra quando nenhum nome foi dito ("o totem que revela a foto na hora"
+     é Totem, não Cabine). */
+  if (!achados.length) {
+    for (const { id, re } of DESCRICOES_SERVICO) {
+      const g = new RegExp(re.source, "g");
+      let m, achou = false;
+      while ((m = g.exec(resto)) !== null) {
+        achou = true;
+        if (servicoNegadoNoTrecho(resto.slice(Math.max(0, m.index - 60), m.index))) negados.add(id);
+        if (m[0].length === 0) g.lastIndex++;
+      }
+      if (achou && !achados.includes(id)) { achados.push(id); resto = resto.replace(new RegExp(re.source, "g"), (x) => " ".repeat(x.length)); }
+    }
+  }
+  return achados.filter(id => !negados.has(id));
 }
+
+/* 09/12/2026 (caso Vilma): "Eu não tenho interesse no DJ e Som" era lido como PEDIDO de DJ e o bot orçava o que ela recusou.
+   O trecho antes do serviço (até a pontuação ou o "mas") diz que não quer? Então o serviço NÃO conta. */
+function servicoNegadoNoTrecho(antes) {
+  const clausula = String(antes || "").split(/[.,;!?\n]|\bmas\b|\bporem\b|\bso\b/).pop();
+  return /\b(sem|dispenso|dispensa|dispensamos|dispensar|menos|exceto|nem|retire|tira|tirar|nao\s+(quero|queria|quer|queremos|tenho|temos|preciso|precisa|precisamos|vou|vamos|pretendo|pretendemos|desejo|necessito|gostaria|interessa|vai\s+precisar|vamos\s+precisar))\b/.test(clausula);
+}
+const DESCRICOES_SERVICO = [
+  { id: 5, re: /\b(album|albuns)\b/ },                                                                  // "produz um álbum na hora"
+  { id: 3, re: /\b(camera\s*lenta|slow\s*motion|video\s*(em\s*)?(camera\s*)?lenta|video\s*girat\w*)\b/ },
+  // "tirinha" sozinha NÃO entra aqui: é ambígua (3 serviços) e tem passo próprio (escolher_tirinha)
+  { id: 1, re: /\b(adere[cç]os?|10\s*x\s*15|fotos?\s*impressas?|revela\w*\s+(a\s+|as\s+)?fotos?|fotos?\s+na\s+hora|copia\s+da\s+(sua\s+)?foto|fotos?\s+ilimitadas?)\b/ },
+];
 
 
 /* ======================================================
@@ -4834,6 +4918,14 @@ async function encaminharDuvidaPos(chatId, session, texto) {
 async function processarOrcamentoPos(chatId, session, corpoMensagem) {
   const opcoes  = session._menuPos || montarMenuPosOrcamento(session);
   let escolha = opcoes.find(o => o.id === String(corpoMensagem).trim());
+  /* 09/12/2026 (caso Rafael): "vocês têm disponibilidade dia 19/12?" depois do orçamento: responde pela agenda e leva para contratar. */
+  if (!escolha && ehPerguntaDeDisponibilidade(corpoMensagem)) {
+    await responderDisponibilidadeDoOrcamento(chatId, session, corpoMensagem);
+    await sendTyping(chatId);
+    await sendText(chatId, "Para garantir a sua data, é só me dizer o *serviço*, o *pacote* e a *forma de pagamento* que eu envio o link do formulário para gerar o contrato. 😊");
+    await enviarMenuPos(chatId, opcoes, "Se preferir, é só escolher uma opção:");
+    return;
+  }
   if (!escolha && await tratarAlteracaoDeServicos(chatId, session, corpoMensagem)) return;
   if (!escolha) {
     const acao = acaoMenuPosPorTexto(corpoMensagem);
@@ -8122,6 +8214,9 @@ const resumoEucaristia =
         await completarBriefing(chatId, session);
         return;
       }
+      /* 09/12/2026 (caso Rafael): dados essenciais completos e orçamento já entregue = NÃO volta às perguntas extras
+         (detalhes, e-mail, aniversário): parte para a contratação. */
+      if (dispensarPerguntasExtras(session) && PASSOS_PERGUNTAS_EXTRAS.has(session.lembreteRetomarStep)) { await seguirParaContratar(chatId, session); return; }
       // Ver resolverRetomada: quem nunca interagiu COMEÇA, não "continua".
       const ret = resolverRetomada(session);
       session.step = ret.passo;
@@ -8147,6 +8242,19 @@ const resumoEucaristia =
       return;
     }
 
+    /* 09/12/2026 (caso Rafael): orçamento completo e entregue. Pergunta de disponibilidade responde pela agenda; o resto vai
+       para o menu pós-orçamento (contratar, dúvida para a equipe...), sem refazer o questionário. */
+    if (dispensarPerguntasExtras(session) && PASSOS_PERGUNTAS_EXTRAS.has(session.lembreteRetomarStep)) {
+      if (ehPerguntaDeDisponibilidade(corpoMensagem)) {
+        await responderDisponibilidadeDoOrcamento(chatId, session, corpoMensagem);
+        await seguirParaContratar(chatId, session, "Os dados do seu evento já estão no orçamento. ❤️");
+        return;
+      }
+      session.orcamento.situacao = "definitivo";
+      session.step = "orcamento_pos";
+      await processarOrcamentoPos(chatId, session, corpoMensagem);
+      return;
+    }
     /* 12/11/2026 (caso Leidiana): o cliente respondeu outra coisa. Em vez de
        repetir "quer um personalizado?", CONTINUA de onde parou: a resposta vale
        para a pergunta pendente. Passo do nome (ou comeco): faz a pergunta. */
@@ -9288,6 +9396,22 @@ const resumoEucaristia =
     return;
   }
 
+  /* 09/12/2026 (caso Rafael): nos passos das perguntas extras e da revisão, com orçamento completo e já entregue:
+     disponibilidade = responde pela agenda e segue para contratar; "não quero corrigir", "tudo certo", "já passei
+     tudo" (ou o "1" da revisão sem nada alterado) = segue para contratar, sem reenviar o orçamento. */
+  if (PASSOS_PERGUNTAS_EXTRAS.has(session.step) && dispensarPerguntasExtras(session)) {
+    if (ehPerguntaDeDisponibilidade(corpoMensagem)) {
+      await responderDisponibilidadeDoOrcamento(chatId, session, corpoMensagem);
+      await seguirParaContratar(chatId, session, "Os dados do seu evento já estão no orçamento. ❤️");
+      return;
+    }
+    if (!session.orcamento.alteradoDepoisDoOrcamento
+        && (querSeguirSemCorrigir(corpoMensagem) || (session.step === "orcamento_confirmar" && String(corpoMensagem || "").trim() === "1"))) {
+      await seguirParaContratar(chatId, session);
+      return;
+    }
+  }
+
   // ======================================================
   // ORÇAMENTO — ONDE ENCONTROU
   // ======================================================
@@ -9341,7 +9465,16 @@ const resumoEucaristia =
   // ORÇAMENTO — DETALHES TEXTO
   // ======================================================
   if (session.step === "orcamento_detalhes_texto") {
-    session.orcamento.detalhes = capitalizarPalavras(corpoMensagem);
+    /* 09/12/2026 (caso Rafael): a pergunta dele ("vocês têm a data 19/12?") virava "Detalhes do evento: Acho Q Ontem...". */
+    if (ehPerguntaDeDisponibilidade(corpoMensagem)) {
+      await responderDisponibilidadeDoOrcamento(chatId, session, corpoMensagem);
+      const pd = "Se quiser registrar mais algum detalhe do evento, é só escrever. Se não, responda *não* que eu sigo. 😊";
+      await sendText(chatId, pd);
+      session.ultimaPerguntaNaoRespondida = pd;
+      return;
+    }
+    // "não", "nada", "já passei tudo": sem detalhes extras. Texto livre fica como foi escrito (sem Maiúscula em Toda Palavra).
+    session.orcamento.detalhes = querSeguirSemCorrigir(corpoMensagem) ? null : (String(corpoMensagem || "").trim().replace(/^./, c => c.toUpperCase()) || null);
 
     await sendTyping(chatId);
     await sendText(
@@ -10094,6 +10227,9 @@ async function enviarOrcamentosAutomaticos(chatId, session, listaServicos = null
   session.orcamento = session.orcamento || {};
   const orc = session.orcamento;
   if (!Array.isArray(orc.servicosEnviados)) orc.servicosEnviados = [];
+  /* 09/12/2026 (caso Rafael): com os dados essenciais todos informados o orçamento NÃO é "preliminar": sai definitivo, sem
+     "ajustar com os dados do seu evento" (ele já deu) e sem voltar às perguntas extras. Lido ANTES das estimativas. */
+  const completo = dadosEssenciaisCompletos(orc);
 
   /* 🚨 ORCAMENTO PRELIMINAR (12/11/2026, caso Leidiana / orc. 598).
      Antes, os valores de referencia (celebracao "Outros", 200 convidados, 5h)
@@ -10145,11 +10281,11 @@ async function enviarOrcamentosAutomaticos(chatId, session, listaServicos = null
     }
 
     await sendTyping(chatId);
-    await sendText(chatId, opcoes.textoAbertura || (opcoes.direto
+    await sendText(chatId, opcoes.textoAbertura || ((opcoes.direto || completo)
       ? `${ola} ❤️\n\nSegue o seu orçamento, sem compromisso. 😊`
       : `${ola} ❤️\n\nVi que a gente não terminou o seu orçamento e não quero te deixar esperando. Já te mando os valores. 😊`));
     // o que e estimativa e o deslocamento (sem a celebracao "Outros" escrita ao cliente)
-    await sendText(chatId, notaPreliminar(Object.assign({}, orc, orcAntes), !!opcoes.textoAbertura));
+    if (!completo) await sendText(chatId, notaPreliminar(Object.assign({}, orc, orcAntes), !!opcoes.textoAbertura));
     if (retroIncluido) await sendText(chatId, MSG_RETRO_SUGERIDO);
 
     /* 📄 ENVIO COMERCIAL (12/11/2026): PRIMEIRO o PDF e o link alternativo.
@@ -10157,7 +10293,7 @@ async function enviarOrcamentosAutomaticos(chatId, session, listaServicos = null
     const gerados = lista.filter(id => usaOrcamentoGerado(id, clb));
     gerados.forEach(id => registrarServicoEnviado(session, id));
     try {
-      if (gerados.length) await enviarOrcamentoGerado(chatId, session, lista, enxuto ? { modelo: "preliminar_enxuto", situacao: "preliminar" } : { situacao: "preliminar" });
+      if (gerados.length) await enviarOrcamentoGerado(chatId, session, lista, enxuto ? { modelo: "preliminar_enxuto", situacao: completo ? "definitivo" : "preliminar" } : { situacao: completo ? "definitivo" : "preliminar" });
     } catch (e) {
       console.error("⚠️ orçamento gerado não saiu (preliminar):", e.message);
     }
@@ -10187,12 +10323,12 @@ async function enviarOrcamentosAutomaticos(chatId, session, listaServicos = null
   }
 
   if (envioFoiInterrompido(chatId)) return;
-  await fecharEnvioAutomatico(chatId, session, passoOriginal);
+  await fecharEnvioAutomatico(chatId, session, passoOriginal, completo);
 }
 
 /** Cauda comum do envio automático (normal e direto): resumo, captura do
  *  lead e o convite para o orçamento personalizado. */
-async function fecharEnvioAutomatico(chatId, session, passoOriginal) {
+async function fecharEnvioAutomatico(chatId, session, passoOriginal, completo = false) {
   // Resumo final com TODOS os links (é o que amarra tudo pro cliente)
   try { await enviarResumoCliente(chatId, session); } catch (e) {
     console.error("⚠️ resumo não enviado:", e.message);
@@ -10201,6 +10337,13 @@ async function fecharEnvioAutomatico(chatId, session, passoOriginal) {
   // Captura o lead: é o que faz o follow-up assumir daqui em diante
   try { await capturarClienteOrcamento(chatId, session); } catch (e) {
     console.error("⚠️ captura do lead falhou:", e.message);
+  }
+
+  /* 09/12/2026 (caso Rafael): dados completos = nada de "quer que eu ajuste?"; segue para a contratação. */
+  if (completo) {
+    session.orcamento.preliminarEnviadoEm = Date.now();
+    await seguirParaContratar(chatId, session, "Os dados do seu evento já estão no orçamento. ❤️ Se quiser ajustar alguma coisa, é só me dizer.");
+    return;
   }
 
   // Convite para personalizar, retomando de onde parou

@@ -22,6 +22,20 @@ function acharDataNoTexto(texto) {
   return null;
 }
 
+/* 09/12/2026 (caso Vilma): "tem disponibilidade pra sábado dia 12?" (sem o mês). Dia do mês sem mês = o próximo dia 12:
+   neste mês se ainda não passou, senão no mês seguinte. Só para PERGUNTA DE DISPONIBILIDADE (não mexe no resto do fluxo). */
+function acharDiaSemMes(texto, agora) {
+  const t = semAcento(texto);
+  const m = t.match(/\bdia\s*(\d{1,2})\b(?!\s*(?:[\/.\-:]\d|h\b|hs\b|horas?|convidados|pessoas|anos|de\s))/);
+  if (!m) return null;
+  const d = Number(m[1]);
+  if (d < 1 || d > 31) return null;
+  const hoje = agora || new Date();
+  let mes = hoje.getMonth() + 1;
+  if (d < hoje.getDate()) mes = mes === 12 ? 1 : mes + 1;
+  return `${d}/${mes}`;
+}
+
 const PALAVRAS_QUE_NAO_SAO_LUGAR = new Set([
   "boa", "noite", "tarde", "bom", "dia", "ola", "oi", "obrigado", "obrigada", "vaga", "valor", "valores", "preco", "orcamento", "promocao", "black",
   "friday", "esse", "este", "mes", "queria", "quero", "saber", "voces", "vocês", "tem", "tenho", "gostaria", "preciso", "festa", "evento", "casamento", "aniversario",
@@ -61,4 +75,4 @@ function candidatosLocal(texto) {
   return saida.slice(0, 5);
 }
 
-module.exports = { acharDataNoTexto, candidatosLocal };
+module.exports = { acharDataNoTexto, acharDiaSemMes, candidatosLocal };

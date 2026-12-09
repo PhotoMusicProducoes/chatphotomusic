@@ -30,6 +30,7 @@ function clienteQuerFechar(texto) {
       || /^(contrat(ar|o)|fechar|fechamos|fechar com voces|pode fechar)\b/.test(t)
       || /\b(fecha|fechem|fechamos) (pra|para|com) (mim|a gente|nos|voces)\b/.test(t)     // "fecha pra mim", "fechamos com vocês"
       || /\bvamos fechar negocio\b/.test(t)
+      || /^(eu |a gente |nos )?(vou|vamos) querer( sim| esse| essa| o orcamento)?[ .!]*$/.test(t)             // 09/12/2026 (Vilma): "eu vou querer"
       || /\b(quero|queremos|pode|podemos|vamos) (garantir|reservar)( a (minha |nossa )?data)?\b/.test(t);
 }
 
@@ -55,6 +56,10 @@ function brl(v) {
 function resumoOrcamento(o) {
   const linhas = (o.itens || []).map(i =>
     `• ${i.servico}${i.pacote && i.pacote !== i.servico ? " - " + i.pacote : ""}${i.horas ? " (" + i.horas + "h)" : ""}: ${brl(i.valor)}`);
+  /* 09/12/2026 (caso Vilma): proposta com ESCOLHA de equipamento (Foto Cabine ou Totem Retrô) vem com os serviços em `opcoes`,
+     não em `itens`: a lista mostrava só o total e as 3 opções pareciam iguais. */
+  const ops = (o.opcoes || []).filter(x => x && x.servico);
+  if (ops.length) linhas.push(`• Equipamento à escolha: ${ops.map(x => x.servico + (x.valor ? " (" + brl(x.valor) + ")" : "")).join(" ou ")}`);
   return `*Orçamento nº ${o.id}*${o.celebracao ? " · " + o.celebracao : ""}${o.empresa ? " · " + o.empresa : ""}\n` +
     linhas.join("\n") +
     (o.data_evento ? `\n📅 ${o.data_evento}` : "") +
@@ -63,8 +68,28 @@ function resumoOrcamento(o) {
 
 /* Rótulo curto para o botão de escolha (até ~20 caracteres no WhatsApp). */
 function rotuloBotao(o) {
-  const serv = (o.itens || []).map(i => i.servico).join(", ");
+  const nomes = (o.itens || []).map(i => i.servico).concat((o.opcoes || []).map(x => x.servico)).filter(Boolean);
+  const serv = nomes.length ? nomes.join(", ") : brl(o.total);   // 09/12/2026: sem serviço no resumo, o valor identifica
   return `Nº ${o.id} · ${serv}`.slice(0, 20);
 }
 
-module.exports = { clienteQuerFechar, soFechado, numeroDoOrcamento, resumoOrcamento, rotuloBotao, brl };
+/* 09/12/2026 (caso Vilma): "o mesmo orçamento" = mesma data, mesmo total e mesmos serviços/pacotes/horas/opções. */
+function assinaturaOrcamento(o) {
+  const parte = (l) => (l || []).map(i => [i.slug || i.servico || "", i.pacote || "", i.horas || 0, Number(i.valor || 0).toFixed(2)].join("|")).sort().join(";");
+  return [o.data_evento || "", Number(o.total || 0).toFixed(2), parte(o.itens), parte(o.opcoes)].join("#");
+}
+
+/* Lista de orçamentos que o cliente pode escolher para contratar (09/12/2026, pedido do Mario, caso Vilma):
+   - só o que o cliente RECEBEU: orçamento gerado e não enviado (`enviado === "nao"`) fica de fora, a menos que ele cite o nº;
+   - versões IGUAIS aparecem uma vez só (a mais nova). Plugin antigo, sem o campo `enviado`, mostra tudo como antes. */
+function orcamentosParaContratar(lista, numeroCitado) {
+  const todos = (Array.isArray(lista) ? lista : []).filter(o => !(o.enviado === "nao" && o.id !== numeroCitado));
+  const maisNovo = new Map();   // assinatura -> o de maior id
+  for (const o of todos) {
+    const k = assinaturaOrcamento(o);
+    if (!maisNovo.has(k) || Number(o.id) > Number(maisNovo.get(k).id)) maisNovo.set(k, o);
+  }
+  return todos.filter(o => maisNovo.get(assinaturaOrcamento(o)) === o);   // mantém a ordem que o plugin mandou
+}
+
+module.exports = { clienteQuerFechar, soFechado, numeroDoOrcamento, resumoOrcamento, rotuloBotao, brl, orcamentosParaContratar };

@@ -31,6 +31,7 @@ const { esperaEntreEnvios } = require("../utils/intervaloEnvio.js");
 const { sendText, sendButtonList, estaPausadoEspecial, estaPausado } = require("../utils/index.js");
 const { sessions } = require("../utils/sessions");
 const { recebeuComemorativa } = require("../utils/carinho.js");
+const { dadosEssenciaisCompletos, dispensarPerguntasExtras, PASSOS_PERGUNTAS_EXTRAS } = require("../utils/orcamentoCompleto.js");   // 09/12/2026: orçamento completo e entregue não é abandono
 
 const TIMEZONE = "America/Sao_Paulo";
 
@@ -486,6 +487,11 @@ async function executarLembreteOrcamento() {
       if (!s || !PASSOS_QUESTIONARIO.has(s.step)) continue;
       if (!s.ultimaInteracao) continue;
 
+      /* 09/12/2026 (caso Rafael, Casamento 19/12): dados essenciais completos e orçamento JÁ entregue = não é abandono.
+         Parar numa pergunta extra (detalhes, e-mail, aniversário) ou na revisão não gera lembrete de "continuar de onde
+         paramos" nem reenvio do mesmo orçamento: quem age daqui em diante é o follow-up. */
+      if (s.orcamento && PASSOS_PERGUNTAS_EXTRAS.has(s.step) && dispensarPerguntasExtras(s)) continue;
+
       // 🚪 Quem DISSE que não quer mais atendimento nunca recebe lembrete nem
       // orçamento automático (caso Carlos, 22/10/2026: levou o lembrete e bloqueou).
       if (s.optOutLembretes) continue;
@@ -572,6 +578,14 @@ async function executarLembreteOrcamento() {
       }
 
       if (!acao) continue; // nada a enviar para este neste ciclo
+
+      /* 09/12/2026: o preliminar JÁ foi entregue e os dados continuam incompletos = não manda o mesmo orçamento outra vez
+         (o Rafael recebeu o #871 e, 1 dia depois, o #883 igual). O follow-up assume. */
+      if (acao === 'orcamentos' && s.orcamento && s.orcamento.preliminarEnviadoEm && !dadosEssenciaisCompletos(s.orcamento)) {
+        s.lembreteOrcEstagio = 9;
+        console.log(`   ⏭️ ${chatId}: preliminar já enviado antes, não reenvia.`);
+        continue;
+      }
 
       /* 🚫 Só mandou foto, figurinha, GIF ou emoji (Mario, 07/10/2026): um
          amigo mandou um meme, ficou no menu e 1h depois recebeu o orçamento

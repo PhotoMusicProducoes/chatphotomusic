@@ -187,7 +187,7 @@ const simples = { id: 701, criado: "01/11/2026", data_evento: "20/12/2026", cele
   checar("um virou evento e outro não: vai direto para o que está ABERTO (715), sem oferecer o 712",
     /^contratar_/.test((sessions[G] || {}).step || "") && sessions[G]._contratar && sessions[G]._contratar.orc.id === 715, (sessions[G] || {}).step + " | " + paraCliente(G));
   Object.keys(sessions).forEach(k => delete sessions[k]);
-  plugin = { ativo: true, orcamentos: [virou, aberto, Object.assign({}, simples, { id: 716 })] };
+  plugin = { ativo: true, orcamentos: [virou, aberto, Object.assign({}, simples, { id: 716, total: 2397 })] };   // 09/12/2026: orçamento IGUAL não aparece duas vezes, então este tem outro valor
   await cliente(G, "quero contratar");
   checar("vários abertos: a lista mostra só os abertos (sem o 712)", /Qual você quer contratar/.test(paraCliente(G)) && !/nº 712/.test(paraCliente(G)) && /nº 715/.test(paraCliente(G)), paraCliente(G));
   Object.keys(sessions).forEach(k => delete sessions[k]);
