@@ -4511,7 +4511,7 @@ function servicoNegadoNoTrecho(antes) {
   return /\b(sem|dispenso|dispensa|dispensamos|dispensar|menos|exceto|nem|retire|tira|tirar|nao\s+(quero|queria|quer|queremos|tenho|temos|preciso|precisa|precisamos|vou|vamos|pretendo|pretendemos|desejo|necessito|gostaria|interessa|vai\s+precisar|vamos\s+precisar))\b/.test(clausula);
 }
 const DESCRICOES_SERVICO = [
-  { id: 5, re: /\b(album|albuns)\b/ },                                                                  // "produz um álbum na hora"
+  // "álbum" NÃO é serviço: é o GuestBook (adicional da foto impressa, tratado em contratar_guestbook). Corrigido pelo Mario em 09/12/2026.
   { id: 3, re: /\b(camera\s*lenta|slow\s*motion|video\s*(em\s*)?(camera\s*)?lenta|video\s*girat\w*)\b/ },
   // "tirinha" sozinha NÃO entra aqui: é ambígua (3 serviços) e tem passo próprio (escolher_tirinha)
   { id: 1, re: /\b(adere[cç]os?|10\s*x\s*15|fotos?\s*impressas?|revela\w*\s+(a\s+|as\s+)?fotos?|fotos?\s+na\s+hora|copia\s+da\s+(sua\s+)?foto|fotos?\s+ilimitadas?)\b/ },

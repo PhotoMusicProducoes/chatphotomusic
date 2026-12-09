@@ -32,7 +32,7 @@ console.log("\n— O serviço DESCRITO, sem o nome —");
 detecta("Eu quero aquele que faz o vídeo 360", [P360]);
 detecta("e aquele que vem umas coisas pras crianças usarem, tira a foto, e cada criança leva uma cópia da sua foto, tirinha ou 10x15 e é foto ilimitada", [CABINE], "'tirinha ou 10x15 com adereços' é a Foto Cabine");
 detecta("queria aquela com adereços pras crianças", [CABINE]);
-detecta("E eu adorei aquela ideia que imprimi as fotos e produz um album na hora.. é isso?", [LEMBRANCA], "'álbum na hora' é a Foto Lembrança (e só ela)");
+detecta("E eu adorei aquela ideia que imprimi as fotos e produz um album na hora.. é isso?", [], "'álbum na hora' é o GuestBook (adicional), NÃO é serviço: nada de Foto Lembrança");
 detecta("aquele que faz video em camera lenta", [P360]);
 detecta("Pacote premium (que é com fotos ilimitadas, certo?)", [CABINE]);
 detecta("o totem que revela a foto na hora", [TOTEM], "nome dito ganha da descrição: Totem, não Cabine");
