@@ -10,9 +10,13 @@ function dadosEssenciaisCompletos(orc) {
   return !!(o.nome && (o.celebracaoId || o.celebracao) && o.convidados && o.data && o.horaInicio && o.horaFim && local);
 }
 
-/** Ja recebeu orcamento (preliminar ou nao) nesta conversa? */
+/** Ja recebeu orcamento (preliminar ou nao) nesta conversa?
+ *  14/12/2026 (Mario, cliente 21 99672-3874): o preliminar GENERICO (saiu sem os dados do evento: `enviadoSemDados`)
+ *  NAO conta. Quem recebeu so ele e depois informou tudo tem que receber o orcamento PERSONALIZADO, mesmo que pare
+ *  no e-mail ou no aniversario. Sessao antiga (sem o campo) segue como era. */
 function orcamentoJaEntregue(orc) {
   const o = orc || {};
+  if (o.enviadoSemDados === true) return false;
   return !!(o.preliminarEnviadoEm || (Array.isArray(o.servicosEnviados) && o.servicosEnviados.length));
 }
 

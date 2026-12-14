@@ -3986,6 +3986,7 @@ async function enviarMultiplosOrcamentos(chatId, listaServicos, opcoes = {}) {
   } else if (!orc.situacao) {
     orc.situacao = "definitivo";
   }
+  orc.enviadoSemDados = !dadosEssenciaisCompletos(orc);   // 14/12/2026: com os dados do evento = conta como entregue
 
   /* ✨ TOTEM RETRO JUNTO (Mario, 13/11/2026): pediu Totem Fotografico, ou Foto Cabine num casamento, recebe
      tambem o Totem Retro (servico novo, pouca gente conhece). Regra em utils/entendimentoLivre.js. */
@@ -10398,6 +10399,8 @@ async function fecharEnvioAutomatico(chatId, session, passoOriginal, completo = 
   }
 
   /* 09/12/2026 (caso Rafael): dados completos = nada de "quer que eu ajuste?"; segue para a contratação. */
+  // 14/12/2026: o que saiu agora foi feito SEM os dados do evento? (o preliminar generico nao conta como "ja recebeu")
+  session.orcamento.enviadoSemDados = !completo && !dadosEssenciaisCompletos(session.orcamento);
   if (completo) {
     session.orcamento.preliminarEnviadoEm = Date.now();
     await seguirParaContratar(chatId, session, "Os dados do seu evento já estão no orçamento. ❤️ Se quiser ajustar alguma coisa, é só me dizer.");
