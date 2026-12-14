@@ -2850,6 +2850,16 @@ async function aplicarBriefingLivre(chatId, session, texto) {
     orc.horas = Number.parseInt(orc.duracao, 10) || 2; r.horario = true;
   } else if (b.horas && !orc.horas) { orc.horas = b.horas; r.horario = true; }
   r.util = [r.servicos, r.convidados, r.data, r.horario].filter(Boolean).length;
+  /* 📍 14/12/2026 (caso ALINE): "Vai ser na minha casa no Itanhangá" (só o LOCAL, no lugar do nome) era descartado porque
+     o local só era guardado junto com outro dado. O preliminar saiu "deslocamento não incluído: me diga o local".
+     Agora o bairro conferido na tabela é guardado sozinho também (sem mexer no resto do rascunho). */
+  if (r.util === 0 && !r.nome && (b.local || []).length) {
+    const dl0 = session.dadosLivres = session.dadosLivres || {};
+    if (!dl0.bairro) {
+      const ach0 = (await Promise.all((b.local || []).slice(0, 6).map(c => inferirCidadePorBairro(c)))).filter(Boolean);
+      if (ach0[0]) { dl0.bairro = ach0[0].bairro; dl0.cidade = ach0[0].cidade; dl0.bairroDoTexto = !ach0[0].sugerido; r.local = true; }
+    }
+  }
   if (r.util >= 1 || r.nome) {
     Object.assign(original, orc);   // confirma o rascunho
     const dl = session.dadosLivres = session.dadosLivres || {};
@@ -4279,6 +4289,14 @@ async function tentarRoteadorIA(chatId, session, texto, opcoes = {}) {
 
   if (r.acao === "menu") {
     if (opcoes.permitirMenu === false) return false;
+    /* 🔁 14/12/2026 (caso ALINE): ela tocou "Sim, é isso" e a IA leu "opção 1" de novo: o bot pediu a MESMA
+       confirmação outra vez. Quem respondeu "Sim, é isso" já confirmou: entra direto na opção. */
+    if (opcaoPorTitulo(texto, ROTULOS_CONFIRMACAO) === "1") {
+      const op = session.opcaoMenuPendente || r.opcaoMenu;
+      session.opcaoMenuPendente = null;
+      await executarOpcaoMenu(chatId, session, op, numeroDeEntrada(chatId) || normalizarNumero(chatId));
+      return true;
+    }
     await pedirConfirmacaoOpcao(chatId, session, r.opcaoMenu);
     return true;
   }
@@ -7580,6 +7598,13 @@ async function handleIncomingMessage(message) {
      Helena respondeu "Solicitar um orçamento" e o bot devolveu "Opção
      inválida", porque só sabia ler dígito. */
   const opcaoMenu = opcaoPorTitulo(texto, LABELS_MENU) || texto.replace(/\D+/g, "");
+  // 🔁 14/12/2026 (caso ALINE): "Sim, é isso" com uma opção esperando confirmação = confirmou (nunca pede de novo)
+  if (session.opcaoMenuPendente && opcaoPorTitulo(texto, ROTULOS_CONFIRMACAO) === "1") {
+    const op = session.opcaoMenuPendente;
+    session.opcaoMenuPendente = null;
+    await executarOpcaoMenu(chatId, session, op, chatIdNormalizado);
+    return;
+  }
   await guardarDadosLivres(session, texto);   // data/bairro ditos em texto livre (13/11/2026)
   if (session.step === "aguardando_opcao" && await responderDisponibilidade(chatId, session, texto)) return;   // "tem vaga dia 27?"
 
