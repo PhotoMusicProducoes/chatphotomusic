@@ -1322,10 +1322,42 @@ async function tratarPedidoDeHumano(chatId, session, texto) {
       (jaOrcou ? "\nJá recebeu orçamento." : "") +
       "\nO bot parou neste número: *responda por aqui*. (\"continuar\" retoma o fluxo.)");
   } catch (e) { console.warn(`⚠️ aviso operador (pediu atendente): ${e.message}`); }
+  /* 📨 14/12/2026 (caso ELIANA): ela respondeu TODAS as perguntas do evento e, na do e-mail, pediu "da pra falar com
+     alguem?". O bot só avisou a equipe e parou; na conversa ela só confirmou e queria o orçamento. Com o evento
+     completo (só faltavam os opcionais), avisa a equipe E já envia o orçamento; depois pausa para a equipe. */
+  if (!jaOrcou && eventoCompletoParaOrcar(session)) {
+    console.log(`🙋📨 ${chatId} pediu atendente com o evento completo em "${passoAntes}": orçamento enviado e bot pausado.`);
+    await sendTyping(chatId);
+    await sendText(chatId, textoPedidoDeHumano(session, false));
+    try { await enviarOrcamentoComDadosInformados(chatId, session, "", { abertura: "Enquanto isso, já te envio o seu orçamento! 📸 Com os dados que você me passou:", fecho: "" }); }
+    catch (e) { console.warn(`⚠️ orçamento no pedido de atendente: ${e.message}`); }
+    try { await capturarClienteOrcamento(chatId, session); } catch (e) { /* lead: nao bloqueia */ }
+    session.esperaEmailDepoisDoAtendente = true;   // se mandar o e-mail agora, vai também por e-mail
+    session.lembreteOrcamentoEnviado = true;
+    sessaoAguardandoOperador(chatId, true);
+    return;
+  }
   await sendTyping(chatId);
   await sendText(chatId, textoPedidoDeHumano(session, !jaOrcou));
   session.lembreteOrcamentoEnviado = true;   // sem orçamento automático/lembrete por cima do atendimento manual
   sessaoAguardandoOperador(chatId, true);
+}
+
+/** 📨 14/12/2026 (caso ELIANA): o e-mail que chega com o bot PAUSADO, logo depois do orçamento (ela tinha dito "Sim" ao
+ *  e-mail antes de pedir atendente), é guardado e o orçamento vai também por e-mail (o PhotoMusic Pro manda o resumo
+ *  quando recebe o lead com e-mail). Só um e-mail válido, sozinho na mensagem. */
+async function guardarEmailDepoisDoAtendente(chatId, session, texto) {
+  if (!session || !session.esperaEmailDepoisDoAtendente) return false;
+  const limpo = String(texto || "").trim().replace(/[*_~`'"<>()\[\]\s]/g, "");
+  if (!/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(limpo)) return false;
+  const o = session.orcamento = session.orcamento || { servicosEnviados: [] };
+  o.email = limpo.toLowerCase();
+  session.esperaEmailDepoisDoAtendente = false;
+  try { await capturarClienteOrcamento(chatId, session); } catch (e) { console.warn(`⚠️ e-mail depois do atendente: ${e.message}`); }
+  console.log(`✉️ ${chatId} mandou o e-mail com o bot pausado: guardado e orçamento enviado por e-mail.`);
+  await sendTyping(chatId);
+  await sendText(chatId, "Anotei o seu e-mail! ✉️ Também enviei o seu orçamento para lá. 😊");
+  return true;
 }
 
 /* 🔔 V3 (14/11/2026): resposta à pergunta "Posso te enviar um lembrete perto da data do evento?" (feita UMA vez,
@@ -3140,7 +3172,7 @@ function eventoCompletoParaOrcar(session) {
     && !!orc.celebracaoId && dadosQueFaltamDoEvento(orc).length === 0;
 }
 
-async function enviarOrcamentoComDadosInformados(chatId, session, texto) {
+async function enviarOrcamentoComDadosInformados(chatId, session, texto, opcoes = {}) {
   const orc = session.orcamento;
   const previos = [...orc.servicosPrevios];
   const umHorario = !temDoisPeriodos(orc) && !((orc.diasDetalhes || []).length > 1);
@@ -3153,13 +3185,13 @@ async function enviarOrcamentoComDadosInformados(chatId, session, texto) {
 
   await sendTyping(chatId);
   await sendText(chatId,
-    "Claro! 😊 Já tenho os dados do seu evento:\n\n" +
+    (opcoes.abertura || "Claro! 😊 Já tenho os dados do seu evento:") + "\n\n" +
     `🎉 *${textoCelebracao(orc)}*\n` +
     `📅 *${valorCampoResumo(orc, "data")}*\n` +
     `🕒 *${horario}*\n` +
     `👥 *${orc.convidados} convidados*\n` +
-    `📍 *${local}*\n\n` +
-    "Vou te enviar o seu orçamento agora! ❤️");
+    `📍 *${local}*` +
+    (opcoes.fecho === "" ? "" : "\n\n" + (opcoes.fecho || "Vou te enviar o seu orçamento agora! ❤️")));
 
   // "...e se tem disponibilidade para a data": responde pela agenda, com a data que ele já informou
   if (ehPerguntaDeDisponibilidade(texto)) {
@@ -7346,6 +7378,7 @@ async function handleIncomingMessage(message) {
   }
 
   if (session.step === "pausado_followup") {
+    if (await guardarEmailDepoisDoAtendente(chatId, session, corpoMensagem)) return;   // 14/12/2026 (caso Eliana)
     if (!session.avisouOperadorFollowup) {
       session.avisouOperadorFollowup = true;
       try {
